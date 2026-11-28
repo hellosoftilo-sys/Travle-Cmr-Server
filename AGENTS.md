@@ -323,7 +323,7 @@ Routes are **proposals**, not a claim of an already implemented API. Document an
 
 ### Lead rules
 
-- Capture source (`PHONE`, `WEBSITE`, `MESSENGER`, `WHATSAPP`, `OTHER` if approved), contact fields, preferences, destination, travel dates, traveler count, budget, assigned agent and notes according to validated DTOs.
+- Capture source (`PHONE`, `WEBSITE`, `MESSENGER`, `WHATSAPP`, `WALK_IN`, `OTHER` if approved), contact fields, preferences, destination, travel dates, traveler count, budget, assigned agent and notes according to validated DTOs.
 - Only store required customer PII; verify permitted contact/consent procedures with the client.
 - Use explicit lead stages from the shared spec: `NEW -> QUALIFIED -> QUOTED -> FOLLOW_UP -> WON/LOST`. Treat this as a **business guide**, not a strict transition machine until the client approves which moves are legal.
 - Keep notes and manual follow-up tasks separate from automated outbound messaging. MVP can remind staff in-app, **not** automatically contact customers.

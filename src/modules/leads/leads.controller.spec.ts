@@ -1,11 +1,24 @@
+import { BadRequestException, ValidationPipe } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { LeadsController } from './leads.controller.js';
 import { LeadsService } from './leads.service.js';
+import { CreateLeadDto } from './dto/create-lead.dto.js';
+import { UpdateLeadDto } from './dto/update-lead.dto.js';
+import { LeadQueryDto } from './dto/lead-query.dto.js';
+import { LeadSource, ServiceCategory } from '../../generated/prisma/client.js';
 import { TokenService } from '../../common/services/token.service.js';
 import { PrismaService } from '../../database/prisma.service.js';
 
 describe('LeadsController', () => {
   let controller: LeadsController;
+  const validationPipe = new ValidationPipe({
+    whitelist: true,
+    forbidNonWhitelisted: true,
+    transform: true,
+    transformOptions: {
+      enableImplicitConversion: true,
+    },
+  });
 
   const mockLeadsService = {
     create: vi.fn(),
@@ -39,5 +52,48 @@ describe('LeadsController', () => {
 
   it('should be defined', () => {
     expect(controller).toBeDefined();
+  });
+
+  it('should accept WALK_IN source in CreateLeadDto, UpdateLeadDto, and LeadQueryDto', async () => {
+    const created = await validationPipe.transform(
+      {
+        category: ServiceCategory.WORK_PERMIT,
+        customerName: 'Walk-In Customer',
+        source: LeadSource.WALK_IN,
+        travelStartDate: '2026-12-10',
+        travelerCount: 2,
+        budget: 50000,
+      },
+      { type: 'body', metatype: CreateLeadDto },
+    );
+
+    expect(created).toBeInstanceOf(CreateLeadDto);
+    expect(created.source).toBe(LeadSource.WALK_IN);
+
+    const updated = await validationPipe.transform(
+      { source: LeadSource.WALK_IN },
+      { type: 'body', metatype: UpdateLeadDto },
+    );
+    expect(updated).toBeInstanceOf(UpdateLeadDto);
+    expect(updated.source).toBe(LeadSource.WALK_IN);
+
+    const query = await validationPipe.transform(
+      { source: LeadSource.WALK_IN },
+      { type: 'query', metatype: LeadQueryDto },
+    );
+    expect(query).toBeInstanceOf(LeadQueryDto);
+    expect(query.source).toBe(LeadSource.WALK_IN);
+  });
+
+  it('should reject unsupported lead source values in CreateLeadDto', async () => {
+    await expect(
+      validationPipe.transform(
+        {
+          customerName: 'Test Customer',
+          source: 'UNKNOWN_SOURCE',
+        },
+        { type: 'body', metatype: CreateLeadDto },
+      ),
+    ).rejects.toThrow(BadRequestException);
   });
 });

@@ -38,6 +38,7 @@ enum LeadSource {
   WEBSITE
   MESSENGER
   WHATSAPP
+  WALK_IN
   OTHER
 }
 
