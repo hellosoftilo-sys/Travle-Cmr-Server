@@ -17,12 +17,19 @@ describe('LeadsService', () => {
       create: vi.fn(),
       findMany: vi.fn(),
     },
+    visaService: {
+      findUnique: vi.fn(),
+    },
+    package: {
+      findUnique: vi.fn(),
+    },
     auditLog: {
       create: vi.fn(),
     },
   };
 
   beforeEach(async () => {
+    vi.clearAllMocks();
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         LeadsService,
@@ -89,5 +96,80 @@ describe('LeadsService', () => {
       hasNextPage: true,
       hasPrevPage: true,
     });
+  });
+
+  it('should auto-derive sector, destination, fee budget, docs, and steps from VisaService when visaServiceId is linked', async () => {
+    const visaServiceId = '11111111-1111-4111-8111-111111111111';
+    mockPrismaService.visaService.findUnique.mockResolvedValue({
+      id: visaServiceId,
+      countryId: '22222222-2222-4222-8222-222222222222',
+      category: 'WORK_PERMIT',
+      title: 'Romania Work Permit Assistance',
+      agencyServiceFee: 25000,
+      applicationProcessSteps: ['Document Review', 'Permit Submission'],
+      country: { id: '22222222-2222-4222-8222-222222222222', name: 'Romania' },
+      requirements: [
+        {
+          title: 'Original Passport',
+          description: '12 months validity',
+          isMandatory: true,
+        },
+      ],
+    });
+    mockPrismaService.lead.create.mockResolvedValue({
+      id: 'lead-visa-1',
+      trackingCode: 'WP-123456',
+      category: 'WORK_PERMIT',
+      customerName: 'Hasan Mahmud',
+      source: 'WALK_IN',
+      stage: 'NEW',
+      eligibilityStatus: 'HIGH_MATCH',
+      assignedToId: 'staff-1',
+    });
+
+    await service.create(
+      {
+        category: 'TOUR' as any,
+        customerName: 'Hasan Mahmud',
+        source: 'WALK_IN' as any,
+        travelerCount: 2,
+        stage: 'NEW' as any,
+        metadata: { visaServiceId },
+      },
+      'staff-1',
+    );
+
+    expect(mockPrismaService.lead.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          category: 'WORK_PERMIT',
+          destination: 'Romania',
+          budget: 50000,
+          documentChecklist: [
+            expect.objectContaining({
+              title: 'Original Passport',
+              required: true,
+              status: 'PENDING',
+              note: '12 months validity',
+            }),
+          ],
+          milestoneChecklist: [
+            expect.objectContaining({
+              title: 'Document Review',
+              status: 'DONE',
+            }),
+            expect.objectContaining({
+              title: 'Permit Submission',
+              status: 'PENDING',
+            }),
+          ],
+          metadata: expect.objectContaining({
+            visaServiceId,
+            visaServiceTitle: 'Romania Work Permit Assistance',
+            countryName: 'Romania',
+          }),
+        }),
+      }),
+    );
   });
 });

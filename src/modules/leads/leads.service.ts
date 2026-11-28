@@ -1,5 +1,9 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service.js';
+import {
+  ServiceCategory,
+  VisaCategory,
+} from '../../generated/prisma/client.js';
 import { CreateLeadDto } from './dto/create-lead.dto.js';
 import { UpdateLeadDto } from './dto/update-lead.dto.js';
 import {
@@ -27,29 +31,38 @@ export class LeadsService {
 
   async create(createLeadDto: CreateLeadDto, actorId?: string) {
     const assignedToId = createLeadDto.assignedToId || actorId || null;
-    const category = (createLeadDto.category ?? 'TOUR') as SectorCategoryKey;
+    const catalogContext = await this.resolveCatalogContext(createLeadDto);
+    const category = catalogContext.category;
     const trackingCode = generateTrackingCode(category);
+    const mergedMetadata = {
+      ...createLeadDto.metadata,
+      ...catalogContext.metadata,
+    };
+    const resolvedBudget = catalogContext.budget;
     const eligibility = evaluateLeadEligibility(
       category,
-      createLeadDto.metadata,
-      createLeadDto.budget,
+      mergedMetadata,
+      resolvedBudget,
     );
     const documentChecklist =
       createLeadDto.documentChecklist &&
       createLeadDto.documentChecklist.length > 0
         ? createLeadDto.documentChecklist
-        : buildDefaultDocumentChecklist(category);
-    const milestoneChecklist = buildDefaultMilestoneChecklist(category);
+        : (catalogContext.documentChecklist ??
+          buildDefaultDocumentChecklist(category));
+    const milestoneChecklist =
+      catalogContext.milestoneChecklist ??
+      buildDefaultMilestoneChecklist(category);
 
     const lead = await this.prisma.lead.create({
       data: {
         trackingCode,
-        category: createLeadDto.category ?? 'TOUR',
+        category,
         customerName: createLeadDto.customerName.trim(),
         customerPhone: createLeadDto.customerPhone?.trim(),
         customerEmail: createLeadDto.customerEmail?.toLowerCase().trim(),
         source: createLeadDto.source,
-        destination: createLeadDto.destination?.trim(),
+        destination: catalogContext.destination,
         travelStartDate: createLeadDto.travelStartDate
           ? new Date(createLeadDto.travelStartDate)
           : null,
@@ -57,17 +70,18 @@ export class LeadsService {
           ? new Date(createLeadDto.travelEndDate)
           : null,
         travelerCount: createLeadDto.travelerCount,
-        budget: createLeadDto.budget,
+        budget: resolvedBudget,
         requirements: createLeadDto.requirements?.trim(),
         stage: createLeadDto.stage,
         eligibilityStatus: eligibility.status,
         documentChecklist: documentChecklist as any,
         milestoneChecklist: milestoneChecklist as any,
-        metadata: (createLeadDto.metadata ?? {
+        metadata: {
           eligibilitySummary: eligibility.summary,
           eligibilityReasons: eligibility.reasons,
           eligibilityScore: eligibility.score,
-        }) as any,
+          ...mergedMetadata,
+        } as any,
         assignedToId,
       },
       include: {
@@ -96,6 +110,140 @@ export class LeadsService {
     });
 
     return lead;
+  }
+
+  private mapVisaCategoryToSector(
+    visaCategory: VisaCategory,
+  ): SectorCategoryKey {
+    switch (visaCategory) {
+      case VisaCategory.WORK_VISA:
+      case VisaCategory.WORK_PERMIT:
+        return ServiceCategory.WORK_PERMIT;
+      case VisaCategory.STUDENT_VISA:
+        return ServiceCategory.STUDENT_VISA;
+      case VisaCategory.TOURIST_VISA:
+      case VisaCategory.BUSINESS_VISA:
+      case VisaCategory.OTHER:
+      default:
+        return ServiceCategory.TOUR;
+    }
+  }
+
+  private isUuid(value: unknown): value is string {
+    return (
+      typeof value === 'string' &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        value,
+      )
+    );
+  }
+
+  private async resolveCatalogContext(createLeadDto: CreateLeadDto) {
+    const fallbackCategory = (createLeadDto.category ??
+      'TOUR') as SectorCategoryKey;
+    const rawMeta = createLeadDto.metadata ?? {};
+    const visaServiceId = rawMeta['visaServiceId'];
+    const packageId = rawMeta['packageId'];
+    const paxCount = Math.max(1, createLeadDto.travelerCount ?? 1);
+
+    if (this.isUuid(visaServiceId)) {
+      const visaService = await this.prisma.visaService.findUnique({
+        where: { id: visaServiceId },
+        include: {
+          country: { select: { id: true, name: true } },
+          requirements: { orderBy: { displayOrder: 'asc' } },
+        },
+      });
+
+      if (visaService) {
+        const category = this.mapVisaCategoryToSector(visaService.category);
+        const destination =
+          createLeadDto.destination?.trim() || visaService.country?.name;
+        const budget =
+          createLeadDto.budget !== undefined
+            ? createLeadDto.budget
+            : visaService.agencyServiceFee !== null &&
+                visaService.agencyServiceFee !== undefined
+              ? Number(visaService.agencyServiceFee) * paxCount
+              : undefined;
+        const documentChecklist =
+          visaService.requirements.length > 0
+            ? visaService.requirements.map((req, idx) => ({
+                key: `DOC_${idx + 1}`,
+                title: req.title,
+                required: req.isMandatory,
+                status: 'PENDING',
+                ...(req.description ? { note: req.description } : {}),
+              }))
+            : undefined;
+        const nowIso = new Date().toISOString();
+        const milestoneChecklist =
+          visaService.applicationProcessSteps.length > 0
+            ? visaService.applicationProcessSteps.map((title, idx) => ({
+                key: `STEP_${idx + 1}`,
+                title,
+                status: idx === 0 ? 'DONE' : 'PENDING',
+                ...(idx === 0 ? { completedAt: nowIso } : {}),
+              }))
+            : undefined;
+
+        return {
+          category,
+          destination,
+          budget,
+          documentChecklist,
+          milestoneChecklist,
+          metadata: {
+            visaServiceId: visaService.id,
+            visaServiceTitle: visaService.title,
+            countryId: visaService.countryId,
+            countryName: visaService.country?.name ?? null,
+            visaCategory: visaService.category,
+          },
+        };
+      }
+    }
+
+    if (this.isUuid(packageId)) {
+      const pkg = await this.prisma.package.findUnique({
+        where: { id: packageId },
+      });
+
+      if (pkg) {
+        const category = pkg.category as SectorCategoryKey;
+        const destination =
+          createLeadDto.destination?.trim() || pkg.destination;
+        const budget =
+          createLeadDto.budget !== undefined
+            ? createLeadDto.budget
+            : Number(pkg.basePrice) * paxCount;
+        const documentChecklist =
+          pkg.requiredDocuments && pkg.requiredDocuments.length > 0
+            ? buildDefaultDocumentChecklist(category, pkg.requiredDocuments)
+            : undefined;
+
+        return {
+          category,
+          destination,
+          budget,
+          documentChecklist,
+          milestoneChecklist: undefined,
+          metadata: {
+            packageId: pkg.id,
+            packageTitle: pkg.title,
+          },
+        };
+      }
+    }
+
+    return {
+      category: fallbackCategory,
+      destination: createLeadDto.destination?.trim(),
+      budget: createLeadDto.budget,
+      documentChecklist: undefined,
+      milestoneChecklist: undefined,
+      metadata: {},
+    };
   }
 
   async createPublicInquiry(createLeadDto: CreateLeadDto) {
@@ -262,27 +410,45 @@ export class LeadsService {
     const current = await this.findOne(id);
 
     const data: Record<string, unknown> = {};
-    if (updateLeadDto.category !== undefined) data['category'] = updateLeadDto.category;
-    if (updateLeadDto.customerName !== undefined) data['customerName'] = updateLeadDto.customerName.trim();
-    if (updateLeadDto.customerPhone !== undefined) data['customerPhone'] = updateLeadDto.customerPhone?.trim();
-    if (updateLeadDto.customerEmail !== undefined) data['customerEmail'] = updateLeadDto.customerEmail?.toLowerCase().trim();
-    if (updateLeadDto.source !== undefined) data['source'] = updateLeadDto.source;
-    if (updateLeadDto.destination !== undefined) data['destination'] = updateLeadDto.destination?.trim();
+    if (updateLeadDto.category !== undefined)
+      data['category'] = updateLeadDto.category;
+    if (updateLeadDto.customerName !== undefined)
+      data['customerName'] = updateLeadDto.customerName.trim();
+    if (updateLeadDto.customerPhone !== undefined)
+      data['customerPhone'] = updateLeadDto.customerPhone?.trim();
+    if (updateLeadDto.customerEmail !== undefined)
+      data['customerEmail'] = updateLeadDto.customerEmail?.toLowerCase().trim();
+    if (updateLeadDto.source !== undefined)
+      data['source'] = updateLeadDto.source;
+    if (updateLeadDto.destination !== undefined)
+      data['destination'] = updateLeadDto.destination?.trim();
     if (updateLeadDto.travelStartDate !== undefined) {
-      data['travelStartDate'] = updateLeadDto.travelStartDate ? new Date(updateLeadDto.travelStartDate) : null;
+      data['travelStartDate'] = updateLeadDto.travelStartDate
+        ? new Date(updateLeadDto.travelStartDate)
+        : null;
     }
     if (updateLeadDto.travelEndDate !== undefined) {
-      data['travelEndDate'] = updateLeadDto.travelEndDate ? new Date(updateLeadDto.travelEndDate) : null;
+      data['travelEndDate'] = updateLeadDto.travelEndDate
+        ? new Date(updateLeadDto.travelEndDate)
+        : null;
     }
-    if (updateLeadDto.travelerCount !== undefined) data['travelerCount'] = updateLeadDto.travelerCount;
-    if (updateLeadDto.budget !== undefined) data['budget'] = updateLeadDto.budget;
-    if (updateLeadDto.requirements !== undefined) data['requirements'] = updateLeadDto.requirements?.trim();
+    if (updateLeadDto.travelerCount !== undefined)
+      data['travelerCount'] = updateLeadDto.travelerCount;
+    if (updateLeadDto.budget !== undefined)
+      data['budget'] = updateLeadDto.budget;
+    if (updateLeadDto.requirements !== undefined)
+      data['requirements'] = updateLeadDto.requirements?.trim();
     if (updateLeadDto.stage !== undefined) data['stage'] = updateLeadDto.stage;
-    if (updateLeadDto.assignedToId !== undefined) data['assignedToId'] = updateLeadDto.assignedToId;
-    if (updateLeadDto.eligibilityStatus !== undefined) data['eligibilityStatus'] = updateLeadDto.eligibilityStatus;
-    if (updateLeadDto.documentChecklist !== undefined) data['documentChecklist'] = updateLeadDto.documentChecklist;
-    if (updateLeadDto.milestoneChecklist !== undefined) data['milestoneChecklist'] = updateLeadDto.milestoneChecklist;
-    if (updateLeadDto.metadata !== undefined) data['metadata'] = updateLeadDto.metadata;
+    if (updateLeadDto.assignedToId !== undefined)
+      data['assignedToId'] = updateLeadDto.assignedToId;
+    if (updateLeadDto.eligibilityStatus !== undefined)
+      data['eligibilityStatus'] = updateLeadDto.eligibilityStatus;
+    if (updateLeadDto.documentChecklist !== undefined)
+      data['documentChecklist'] = updateLeadDto.documentChecklist;
+    if (updateLeadDto.milestoneChecklist !== undefined)
+      data['milestoneChecklist'] = updateLeadDto.milestoneChecklist;
+    if (updateLeadDto.metadata !== undefined)
+      data['metadata'] = updateLeadDto.metadata;
 
     const updated = await this.prisma.lead.update({
       where: { id },
@@ -318,7 +484,11 @@ export class LeadsService {
     }
   }
 
-  async addNote(leadId: string, createNoteDto: CreateLeadNoteDto, authorId: string) {
+  async addNote(
+    leadId: string,
+    createNoteDto: CreateLeadNoteDto,
+    authorId: string,
+  ) {
     await this.ensureLeadExists(leadId);
 
     const note = await this.prisma.leadNote.create({

@@ -10,9 +10,10 @@
 > **Last updated:** 2026-11-11
 
 This file is the **operating instruction manual for coding agents working in the backend repository**. Read it completely, along with `PROJECT.md`, before planning or modifying code. It is guidance for implementation; it does not claim any feature is already built.
-
+ 
 ---
 
+Your Can Read and write this fontend code:/d/Softilo Official/Web Softwares/The Daily Fly Travle and Tours/dailyFly
 ## 1. Non-negotiable instructions
 
 1. **Read `PROJECT.md` first.** It is the shared product source of truth. This file supplements but must not contradict it. If a requirement conflicts, explain the conflict before making changes.
