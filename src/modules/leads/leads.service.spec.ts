@@ -1,11 +1,16 @@
+import { ConflictException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { LeadsService } from './leads.service.js';
 import { PrismaService } from '../../database/prisma.service.js';
+import {
+  AgencyServiceStatus,
+  VisaPublicationStatus,
+} from '../../generated/prisma/client.js';
 
 describe('LeadsService', () => {
   let service: LeadsService;
 
-  const mockPrismaService = {
+  const mockPrismaService: any = {
     lead: {
       create: vi.fn(),
       findMany: vi.fn(),
@@ -18,7 +23,10 @@ describe('LeadsService', () => {
       findMany: vi.fn(),
     },
     visaService: {
+      findFirst: vi.fn(),
       findUnique: vi.fn(),
+      updateMany: vi.fn(),
+      update: vi.fn(),
     },
     package: {
       findUnique: vi.fn(),
@@ -26,6 +34,7 @@ describe('LeadsService', () => {
     auditLog: {
       create: vi.fn(),
     },
+    $transaction: vi.fn((cb: any) => cb(mockPrismaService)),
   };
 
   beforeEach(async () => {
@@ -98,24 +107,38 @@ describe('LeadsService', () => {
     });
   });
 
-  it('should auto-derive sector, destination, fee budget, docs, and steps from VisaService when visaServiceId is linked', async () => {
+  it('should auto-derive sector, destination, fee budget, docs, steps, and deduct quota from VisaService when visaServiceId is linked', async () => {
     const visaServiceId = '11111111-1111-4111-8111-111111111111';
-    mockPrismaService.visaService.findUnique.mockResolvedValue({
+    mockPrismaService.visaService.findFirst.mockResolvedValue({
       id: visaServiceId,
-      countryId: '22222222-2222-4222-8222-222222222222',
-      category: 'WORK_PERMIT',
       title: 'Romania Work Permit Assistance',
-      agencyServiceFee: 25000,
-      applicationProcessSteps: ['Document Review', 'Permit Submission'],
-      country: { id: '22222222-2222-4222-8222-222222222222', name: 'Romania' },
-      requirements: [
-        {
-          title: 'Original Passport',
-          description: '12 months validity',
-          isMandatory: true,
-        },
-      ],
+      countryId: '22222222-2222-4222-8222-222222222222',
+      publicationStatus: VisaPublicationStatus.PUBLISHED,
+      serviceStatus: AgencyServiceStatus.ACCEPTING_INQUIRIES,
+      availableQuantity: 5,
     });
+    mockPrismaService.visaService.updateMany.mockResolvedValue({ count: 1 });
+    mockPrismaService.visaService.findUnique
+      .mockResolvedValueOnce({ availableQuantity: 3 })
+      .mockResolvedValueOnce({
+        id: visaServiceId,
+        countryId: '22222222-2222-4222-8222-222222222222',
+        category: 'WORK_PERMIT',
+        title: 'Romania Work Permit Assistance',
+        agencyServiceFee: 25000,
+        applicationProcessSteps: ['Document Review', 'Permit Submission'],
+        country: {
+          id: '22222222-2222-4222-8222-222222222222',
+          name: 'Romania',
+        },
+        requirements: [
+          {
+            title: 'Original Passport',
+            description: '12 months validity',
+            isMandatory: true,
+          },
+        ],
+      });
     mockPrismaService.lead.create.mockResolvedValue({
       id: 'lead-visa-1',
       trackingCode: 'WP-123456',
@@ -124,6 +147,8 @@ describe('LeadsService', () => {
       source: 'WALK_IN',
       stage: 'NEW',
       eligibilityStatus: 'HIGH_MATCH',
+      visaServiceId,
+      allocatedSlots: 2,
       assignedToId: 'staff-1',
     });
 
@@ -134,10 +159,22 @@ describe('LeadsService', () => {
         source: 'WALK_IN' as any,
         travelerCount: 2,
         stage: 'NEW' as any,
+        visaServiceId,
         metadata: { visaServiceId },
       },
       'staff-1',
     );
+
+    expect(mockPrismaService.visaService.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          id: visaServiceId,
+          availableQuantity: { gte: 2 },
+        }),
+        data: { availableQuantity: { decrement: 2 } },
+      }),
+    );
+    expect(mockPrismaService.visaService.update).not.toHaveBeenCalled();
 
     expect(mockPrismaService.lead.create).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -145,6 +182,8 @@ describe('LeadsService', () => {
           category: 'WORK_PERMIT',
           destination: 'Romania',
           budget: 50000,
+          visaServiceId,
+          allocatedSlots: 2,
           documentChecklist: [
             expect.objectContaining({
               title: 'Original Passport',
@@ -171,5 +210,106 @@ describe('LeadsService', () => {
         }),
       }),
     );
+  });
+
+  it('should auto-unpublish VisaService when staff lead consumes remaining slots down to 0', async () => {
+    const visaServiceId = '33333333-3333-4333-8333-333333333333';
+    mockPrismaService.visaService.findFirst.mockResolvedValue({
+      id: visaServiceId,
+      title: 'Poland Seasonal Work Visa',
+      countryId: '22222222-2222-4222-8222-222222222222',
+      publicationStatus: VisaPublicationStatus.PUBLISHED,
+      serviceStatus: AgencyServiceStatus.ACCEPTING_INQUIRIES,
+      availableQuantity: 2,
+    });
+    mockPrismaService.visaService.updateMany.mockResolvedValue({ count: 1 });
+    mockPrismaService.visaService.findUnique
+      .mockResolvedValueOnce({ availableQuantity: 0 })
+      .mockResolvedValueOnce({
+        id: visaServiceId,
+        countryId: '22222222-2222-4222-8222-222222222222',
+        category: 'WORK_PERMIT',
+        title: 'Poland Seasonal Work Visa',
+        agencyServiceFee: 30000,
+        applicationProcessSteps: [],
+        country: { id: '22222222-2222-4222-8222-222222222222', name: 'Poland' },
+        requirements: [],
+      });
+    mockPrismaService.visaService.update.mockResolvedValue({
+      id: visaServiceId,
+      availableQuantity: 0,
+      publicationStatus: VisaPublicationStatus.DRAFT,
+      serviceStatus: AgencyServiceStatus.TEMPORARILY_PAUSED,
+    });
+    mockPrismaService.lead.create.mockResolvedValue({
+      id: 'lead-visa-2',
+      trackingCode: 'WP-654321',
+      category: 'WORK_PERMIT',
+      customerName: 'Nadia Akter',
+      source: 'PHONE',
+      stage: 'NEW',
+      eligibilityStatus: 'HIGH_MATCH',
+      visaServiceId,
+      allocatedSlots: 2,
+      assignedToId: 'staff-1',
+    });
+
+    await service.create(
+      {
+        category: 'WORK_PERMIT' as any,
+        customerName: 'Nadia Akter',
+        source: 'PHONE' as any,
+        travelerCount: 2,
+        stage: 'NEW' as any,
+        visaServiceId,
+      },
+      'staff-1',
+    );
+
+    expect(mockPrismaService.visaService.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: visaServiceId },
+        data: expect.objectContaining({
+          availableQuantity: 0,
+          publicationStatus: VisaPublicationStatus.DRAFT,
+          serviceStatus: AgencyServiceStatus.TEMPORARILY_PAUSED,
+          isFeatured: false,
+        }),
+      }),
+    );
+    expect(mockPrismaService.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          action: 'VISA_SERVICE_AUTO_UNPUBLISHED',
+          entityId: visaServiceId,
+        }),
+      }),
+    );
+  });
+
+  it('should reject staff lead creation when travelerCount exceeds available visa quota', async () => {
+    const visaServiceId = '44444444-4444-4444-8444-444444444444';
+    mockPrismaService.visaService.findFirst.mockResolvedValue({
+      id: visaServiceId,
+      title: 'Portugal Job Seeker Visa',
+      countryId: '22222222-2222-4222-8222-222222222222',
+      publicationStatus: VisaPublicationStatus.PUBLISHED,
+      serviceStatus: AgencyServiceStatus.LIMITED,
+      availableQuantity: 2,
+    });
+
+    await expect(
+      service.create(
+        {
+          category: 'WORK_PERMIT' as any,
+          customerName: 'Karim Uddin',
+          source: 'WALK_IN' as any,
+          travelerCount: 3,
+          stage: 'NEW' as any,
+          visaServiceId,
+        },
+        'staff-1',
+      ),
+    ).rejects.toThrow(ConflictException);
   });
 });

@@ -43,18 +43,21 @@ export class VisaServicesController {
 
   @Public()
   @Get('visa-services')
-  @Header('Cache-Control', 'public, max-age=0, s-maxage=60, stale-while-revalidate=300')
+  @Header('Cache-Control', 'no-store, must-revalidate')
   @ApiOperation({
     summary: 'List published visa service offerings across active countries',
   })
-  @ApiResponse({ status: 200, description: 'Paginated published visa services' })
+  @ApiResponse({
+    status: 200,
+    description: 'Paginated published visa services',
+  })
   async findPublicAll(@Query() query: VisaServiceQueryDto) {
     return this.visaServicesService.findPublicAll(query);
   }
 
   @Public()
   @Get('visa-services/:countrySlug/:serviceSlug')
-  @Header('Cache-Control', 'public, max-age=0, s-maxage=60, stale-while-revalidate=300')
+  @Header('Cache-Control', 'no-store, must-revalidate')
   @ApiOperation({
     summary:
       'Get published visa service details, requirements, and disclaimer by countrySlug and serviceSlug',
@@ -80,7 +83,10 @@ export class VisaServicesController {
   @ApiOperation({
     summary: 'Get Visa & Immigration admin dashboard overview counts',
   })
-  @ApiResponse({ status: 200, description: 'Visa & Immigration summary metrics' })
+  @ApiResponse({
+    status: 200,
+    description: 'Visa & Immigration summary metrics',
+  })
   async getAdminOverview() {
     return this.visaServicesService.getAdminOverview();
   }
@@ -134,7 +140,9 @@ export class VisaServicesController {
   @Delete('admin/visa-services/:id')
   @Roles(StaffRole.OWNER_ADMIN)
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Soft-archive a visa service offering (Admin only)' })
+  @ApiOperation({
+    summary: 'Soft-archive a visa service offering (Admin only)',
+  })
   @ApiResponse({ status: 200, description: 'Visa service soft-archived' })
   async softArchive(
     @Param('id', ParseUUIDPipe) id: string,
@@ -143,4 +151,3 @@ export class VisaServicesController {
     return this.visaServicesService.softArchive(id, actorId);
   }
 }
-

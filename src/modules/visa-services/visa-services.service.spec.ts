@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { NotFoundException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import { VisaServicesService } from './visa-services.service.js';
 import { PrismaService } from '../../database/prisma.service.js';
 import {
@@ -199,9 +199,7 @@ describe('VisaServicesService', () => {
   });
 
   it('aggregates admin overview counts using groupBy', async () => {
-    prismaMock.country.count
-      .mockResolvedValueOnce(4)
-      .mockResolvedValueOnce(3);
+    prismaMock.country.count.mockResolvedValueOnce(4).mockResolvedValueOnce(3);
     prismaMock.visaService.groupBy.mockResolvedValue([
       {
         publicationStatus: VisaPublicationStatus.PUBLISHED,
@@ -234,5 +232,96 @@ describe('VisaServicesService', () => {
       visaLeadsCount: 7,
     });
   });
-});
 
+  it('defaults availableQuantity and totalQuantity to minimum 1 when creating a visa service', async () => {
+    prismaMock.country.findUnique.mockResolvedValue({
+      id: 'country-a',
+      name: 'Example Destination A',
+    });
+    prismaMock.visaService.findUnique.mockResolvedValue(null);
+    prismaMock.visaService.create.mockResolvedValue({
+      id: 'vs-default-1',
+      totalQuantity: 1,
+      availableQuantity: 1,
+    });
+
+    await service.create(
+      {
+        countryId: 'country-a',
+        category: VisaCategory.WORK_PERMIT,
+        title: 'Romania Work Visa',
+        shortDescription: 'Work visa guidance',
+        fullDescription: 'Detailed work visa guidance',
+        currency: 'BDT',
+        displayOrder: 0,
+        isFeatured: false,
+        publicationStatus: VisaPublicationStatus.DRAFT,
+        serviceStatus: AgencyServiceStatus.ACCEPTING_INQUIRIES,
+      } as any,
+      'admin-1',
+    );
+
+    expect(prismaMock.visaService.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          totalQuantity: 1,
+          availableQuantity: 1,
+        }),
+      }),
+    );
+  });
+
+  it('rejects publishing a visa service when availableQuantity is 0', async () => {
+    prismaMock.visaService.findUnique.mockResolvedValue({
+      id: 'vs-zero',
+      title: 'Empty Quota Visa',
+      availableQuantity: 0,
+      totalQuantity: 1,
+      publicationStatus: VisaPublicationStatus.DRAFT,
+      serviceStatus: AgencyServiceStatus.TEMPORARILY_PAUSED,
+      requirements: [],
+    });
+
+    await expect(
+      service.update(
+        'vs-zero',
+        { publicationStatus: VisaPublicationStatus.PUBLISHED },
+        'admin-1',
+      ),
+    ).rejects.toThrow(ConflictException);
+  });
+
+  it('forces DRAFT and TEMPORARILY_PAUSED when admin sets availableQuantity to 0', async () => {
+    prismaMock.visaService.findUnique.mockResolvedValue({
+      id: 'vs-active',
+      title: 'Hungary Work Permit',
+      availableQuantity: 2,
+      totalQuantity: 2,
+      publicationStatus: VisaPublicationStatus.PUBLISHED,
+      serviceStatus: AgencyServiceStatus.ACCEPTING_INQUIRIES,
+      requirements: [],
+    });
+    prismaMock.visaService.update.mockResolvedValue({
+      id: 'vs-active',
+      title: 'Hungary Work Permit',
+      availableQuantity: 0,
+      totalQuantity: 2,
+      publicationStatus: VisaPublicationStatus.DRAFT,
+      serviceStatus: AgencyServiceStatus.TEMPORARILY_PAUSED,
+    });
+
+    await service.update('vs-active', { availableQuantity: 0 }, 'admin-1');
+
+    expect(prismaMock.visaService.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          availableQuantity: 0,
+          totalQuantity: 2,
+          publicationStatus: VisaPublicationStatus.DRAFT,
+          serviceStatus: AgencyServiceStatus.TEMPORARILY_PAUSED,
+          isFeatured: false,
+        }),
+      }),
+    );
+  });
+});

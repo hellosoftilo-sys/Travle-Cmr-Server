@@ -120,6 +120,24 @@ export class UpdateVisaServiceDto {
   @IsOptional()
   lastVerifiedAt?: string | null;
 
+  @ApiPropertyOptional({
+    description: 'Remaining available visa quota slots (0 auto-pauses service)',
+    minimum: 0,
+  })
+  @IsInt()
+  @Min(0)
+  @IsOptional()
+  availableQuantity?: number;
+
+  @ApiPropertyOptional({
+    description: 'Total allocated visa quota slots (minimum 1)',
+    minimum: 1,
+  })
+  @IsInt()
+  @Min(1)
+  @IsOptional()
+  totalQuantity?: number;
+
   @ApiPropertyOptional()
   @IsInt()
   @Min(0)
@@ -153,4 +171,3 @@ export class UpdateVisaServiceDto {
   @MaxLength(320)
   seoDescription?: string;
 }
-

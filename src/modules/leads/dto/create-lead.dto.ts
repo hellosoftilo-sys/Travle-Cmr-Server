@@ -45,7 +45,7 @@ export class CreateLeadDto {
   @IsOptional()
   source: LeadSource = LeadSource.PHONE;
 
-  @ApiPropertyOptional({ example: 'Cox\'s Bazar' })
+  @ApiPropertyOptional({ example: "Cox's Bazar" })
   @IsString()
   @IsOptional()
   destination?: string;
@@ -72,7 +72,9 @@ export class CreateLeadDto {
   @IsOptional()
   budget?: number;
 
-  @ApiPropertyOptional({ example: 'Needs sea-facing room with airport pickup.' })
+  @ApiPropertyOptional({
+    example: 'Needs sea-facing room with airport pickup.',
+  })
   @IsString()
   @IsOptional()
   requirements?: string;
@@ -88,7 +90,16 @@ export class CreateLeadDto {
   assignedToId?: string;
 
   @ApiPropertyOptional({
-    description: 'Sector-specific assessment metadata (GPA, IELTS, studyGapYears, age, jobSkill, passportValidityMonths)',
+    description:
+      'Optional Visa Service ID when inquiry targets a specific published visa service',
+  })
+  @IsUUID()
+  @IsOptional()
+  visaServiceId?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Sector-specific assessment metadata (GPA, IELTS, studyGapYears, age, jobSkill, passportValidityMonths)',
   })
   @IsObject()
   @IsOptional()
@@ -101,4 +112,3 @@ export class CreateLeadDto {
   @IsOptional()
   documentChecklist?: unknown[];
 }
-

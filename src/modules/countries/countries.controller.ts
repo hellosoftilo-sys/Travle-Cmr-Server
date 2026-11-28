@@ -43,7 +43,7 @@ export class CountriesController {
 
   @Public()
   @Get('countries')
-  @Header('Cache-Control', 'public, max-age=0, s-maxage=60, stale-while-revalidate=300')
+  @Header('Cache-Control', 'no-store, must-revalidate')
   @ApiOperation({
     summary: 'List active destination countries with published visa services',
   })
@@ -54,7 +54,7 @@ export class CountriesController {
 
   @Public()
   @Get('countries/:slug')
-  @Header('Cache-Control', 'public, max-age=0, s-maxage=60, stale-while-revalidate=300')
+  @Header('Cache-Control', 'no-store, must-revalidate')
   @ApiOperation({
     summary: 'Get public country details and published visa services by slug',
   })
@@ -122,4 +122,3 @@ export class CountriesController {
     return this.countriesService.softArchive(id, actorId);
   }
 }
-

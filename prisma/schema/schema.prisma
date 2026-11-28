@@ -190,6 +190,9 @@ model Lead {
   metadata           Json?
   assignedToId       String?
   assignedTo         StaffUser?      @relation("AssignedLeads", fields: [assignedToId], references: [id], onDelete: SetNull)
+  visaServiceId      String?
+  visaService        VisaService?    @relation(fields: [visaServiceId], references: [id], onDelete: SetNull)
+  allocatedSlots     Int             @default(1)
   createdAt          DateTime        @default(now())
   updatedAt          DateTime        @updatedAt
 
@@ -201,6 +204,7 @@ model Lead {
 
   @@index([trackingCode])
   @@index([category, stage, assignedToId])
+  @@index([visaServiceId])
   @@index([createdAt])
   @@map("leads")
 }
@@ -373,6 +377,8 @@ model VisaService {
   lastVerifiedAt          DateTime?
   displayOrder            Int                   @default(0)
   isFeatured              Boolean               @default(false)
+  totalQuantity           Int                   @default(1)
+  availableQuantity       Int                   @default(1)
   publicationStatus       VisaPublicationStatus @default(DRAFT)
   serviceStatus           AgencyServiceStatus   @default(ACCEPTING_INQUIRIES)
   seoTitle                String?
@@ -386,10 +392,12 @@ model VisaService {
 
   requirements VisaServiceRequirement[]
   inquiries    VisaInquiry[]
+  leads        Lead[]
 
   @@unique([countryId, slug])
   @@index([countryId, publicationStatus, serviceStatus])
   @@index([category, publicationStatus, isFeatured])
+  @@index([publicationStatus, availableQuantity])
   @@map("visa_services")
 }
 

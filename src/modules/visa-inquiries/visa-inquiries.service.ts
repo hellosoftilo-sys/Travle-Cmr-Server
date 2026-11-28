@@ -21,14 +21,13 @@ import {
   generateTrackingCode,
   type SectorCategoryKey,
 } from '../../common/utils/sector-templates.util.js';
+import { consumeVisaServiceSlot } from '../../common/utils/visa-quota.util.js';
 import {
-  AgencyServiceStatus,
   CountryCoverageStatus,
   LeadSource,
   LeadStage,
   ServiceCategory,
   VisaCategory,
-  VisaPublicationStatus,
 } from '../../generated/prisma/client.js';
 
 export function mapVisaCategoryToLeadSector(
@@ -73,69 +72,55 @@ export class VisaInquiriesService {
       );
     }
 
-    let visaService: {
-      id: string;
-      title: string;
-      category: VisaCategory;
-      serviceStatus: AgencyServiceStatus;
-      publicationStatus: VisaPublicationStatus;
-      requirements: Array<{ title: string; isMandatory: boolean }>;
-    } | null = null;
-
-    if (dto.visaServiceId) {
-      const foundService = await this.prisma.visaService.findFirst({
-        where: {
-          id: dto.visaServiceId,
-          countryId: country.id,
-        },
-        include: {
-          requirements: { orderBy: { displayOrder: 'asc' } },
-        },
-      });
-
-      if (
-        !foundService ||
-        foundService.publicationStatus !== VisaPublicationStatus.PUBLISHED
-      ) {
-        throw new NotFoundException(
-          'Selected visa service offering is not available publicly',
-        );
-      }
-
-      if (
-        foundService.serviceStatus === AgencyServiceStatus.TEMPORARILY_PAUSED ||
-        foundService.serviceStatus === AgencyServiceStatus.NOT_OFFERED
-      ) {
-        throw new ConflictException(
-          `The agency is not currently accepting new inquiries for '${foundService.title}'`,
-        );
-      }
-
-      visaService = foundService;
-    }
-
-    const resolvedCategory =
-      visaService?.category ?? dto.category ?? VisaCategory.TOURIST_VISA;
-    const leadSector = mapVisaCategoryToLeadSector(resolvedCategory);
-    const sectorKey = leadSector as SectorCategoryKey;
-
     const fullName = dto.fullName.trim();
     const phone = dto.phone.trim();
     const email = dto.email?.toLowerCase().trim() || null;
     const message = dto.message?.trim() || null;
 
-    const customReqTitles =
-      visaService?.requirements && visaService.requirements.length > 0
-        ? visaService.requirements.map((r) => r.title)
-        : undefined;
-
     const result = await this.prisma.$transaction(async (tx) => {
-      // Check if an active NEW/QUALIFIED lead already exists for this phone + country
+      let visaService: {
+        id: string;
+        title: string;
+        category: VisaCategory;
+        agencyServiceFee: unknown;
+        requirements: Array<{ title: string; isMandatory: boolean }>;
+      } | null = null;
+
+      if (dto.visaServiceId) {
+        await consumeVisaServiceSlot(tx, {
+          visaServiceId: dto.visaServiceId,
+          countryId: country.id,
+          slots: 1,
+          trigger: 'PUBLIC_VISA_INQUIRY',
+        });
+
+        visaService = await tx.visaService.findFirst({
+          where: {
+            id: dto.visaServiceId,
+            countryId: country.id,
+          },
+          include: {
+            requirements: { orderBy: { displayOrder: 'asc' } },
+          },
+        });
+      }
+
+      const resolvedCategory =
+        visaService?.category ?? dto.category ?? VisaCategory.TOURIST_VISA;
+      const leadSector = mapVisaCategoryToLeadSector(resolvedCategory);
+      const sectorKey = leadSector as SectorCategoryKey;
+      const customReqTitles =
+        visaService?.requirements && visaService.requirements.length > 0
+          ? visaService.requirements.map((r) => r.title)
+          : undefined;
+
+      // Check if an active NEW/QUALIFIED lead already exists for this phone + country + visa service
       const existingLead = await tx.lead.findFirst({
         where: {
           customerPhone: phone,
           destination: { equals: country.name, mode: 'insensitive' },
           stage: { in: [LeadStage.NEW, LeadStage.QUALIFIED] },
+          visaServiceId: visaService?.id ?? null,
         },
         orderBy: { createdAt: 'desc' },
       });
@@ -154,6 +139,7 @@ export class VisaInquiriesService {
               requirements: existingLead.requirements
                 ? `${existingLead.requirements}\n\n${inquiryContextSummary}`
                 : inquiryContextSummary,
+              ...(visaService ? { allocatedSlots: { increment: 1 } } : {}),
             },
           })
         : await tx.lead.create({
@@ -165,9 +151,15 @@ export class VisaInquiriesService {
               customerEmail: email,
               source: dto.source ?? LeadSource.WEBSITE,
               destination: country.name,
+              ...(visaService?.agencyServiceFee !== null &&
+              visaService?.agencyServiceFee !== undefined
+                ? { budget: Number(visaService.agencyServiceFee) }
+                : {}),
               requirements: inquiryContextSummary,
               stage: LeadStage.NEW,
               eligibilityStatus: 'CONDITIONAL_MATCH',
+              visaServiceId: visaService?.id ?? null,
+              allocatedSlots: 1,
               documentChecklist: buildDefaultDocumentChecklist(
                 sectorKey,
                 customReqTitles,
@@ -215,7 +207,7 @@ export class VisaInquiriesService {
         },
       });
 
-      return { inquiry, lead };
+      return { inquiry, lead, visaService, resolvedCategory };
     });
 
     return {
@@ -223,8 +215,8 @@ export class VisaInquiriesService {
       leadId: result.lead.id,
       trackingCode: result.lead.trackingCode,
       countryName: country.name,
-      serviceTitle: visaService?.title ?? resolvedCategory,
-      category: resolvedCategory,
+      serviceTitle: result.visaService?.title ?? result.resolvedCategory,
+      category: result.resolvedCategory,
       createdAt: result.inquiry.createdAt,
       message:
         'Your visa consultation inquiry has been received. A counselor will review your request shortly.',
@@ -308,4 +300,3 @@ export class VisaInquiriesService {
     return inquiry;
   }
 }
-

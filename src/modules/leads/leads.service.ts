@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service.js';
 import {
+  Prisma,
   ServiceCategory,
   VisaCategory,
 } from '../../generated/prisma/client.js';
@@ -24,6 +25,7 @@ import {
   generateTrackingCode,
   type SectorCategoryKey,
 } from '../../common/utils/sector-templates.util.js';
+import { consumeVisaServiceSlot } from '../../common/utils/visa-quota.util.js';
 
 @Injectable()
 export class LeadsService {
@@ -31,85 +33,98 @@ export class LeadsService {
 
   async create(createLeadDto: CreateLeadDto, actorId?: string) {
     const assignedToId = createLeadDto.assignedToId || actorId || null;
-    const catalogContext = await this.resolveCatalogContext(createLeadDto);
-    const category = catalogContext.category;
-    const trackingCode = generateTrackingCode(category);
-    const mergedMetadata = {
-      ...createLeadDto.metadata,
-      ...catalogContext.metadata,
-    };
-    const resolvedBudget = catalogContext.budget;
-    const eligibility = evaluateLeadEligibility(
-      category,
-      mergedMetadata,
-      resolvedBudget,
-    );
-    const documentChecklist =
-      createLeadDto.documentChecklist &&
-      createLeadDto.documentChecklist.length > 0
-        ? createLeadDto.documentChecklist
-        : (catalogContext.documentChecklist ??
-          buildDefaultDocumentChecklist(category));
-    const milestoneChecklist =
-      catalogContext.milestoneChecklist ??
-      buildDefaultMilestoneChecklist(category);
+    const paxCount = Math.max(1, createLeadDto.travelerCount ?? 1);
 
-    const lead = await this.prisma.lead.create({
-      data: {
-        trackingCode,
+    return this.prisma.$transaction(async (tx) => {
+      const catalogContext = await this.resolveCatalogContext(
+        tx,
+        createLeadDto,
+        actorId,
+        paxCount,
+      );
+      const category = catalogContext.category;
+      const trackingCode = generateTrackingCode(category);
+      const mergedMetadata = {
+        ...createLeadDto.metadata,
+        ...catalogContext.metadata,
+      };
+      const resolvedBudget = catalogContext.budget;
+      const eligibility = evaluateLeadEligibility(
         category,
-        customerName: createLeadDto.customerName.trim(),
-        customerPhone: createLeadDto.customerPhone?.trim(),
-        customerEmail: createLeadDto.customerEmail?.toLowerCase().trim(),
-        source: createLeadDto.source,
-        destination: catalogContext.destination,
-        travelStartDate: createLeadDto.travelStartDate
-          ? new Date(createLeadDto.travelStartDate)
-          : null,
-        travelEndDate: createLeadDto.travelEndDate
-          ? new Date(createLeadDto.travelEndDate)
-          : null,
-        travelerCount: createLeadDto.travelerCount,
-        budget: resolvedBudget,
-        requirements: createLeadDto.requirements?.trim(),
-        stage: createLeadDto.stage,
-        eligibilityStatus: eligibility.status,
-        documentChecklist: documentChecklist as any,
-        milestoneChecklist: milestoneChecklist as any,
-        metadata: {
-          eligibilitySummary: eligibility.summary,
-          eligibilityReasons: eligibility.reasons,
-          eligibilityScore: eligibility.score,
-          ...mergedMetadata,
-        } as any,
-        assignedToId,
-      },
-      include: {
-        assignedTo: {
-          select: { id: true, name: true, email: true },
-        },
-      },
-    });
+        mergedMetadata,
+        resolvedBudget,
+      );
+      const documentChecklist =
+        createLeadDto.documentChecklist &&
+        createLeadDto.documentChecklist.length > 0
+          ? createLeadDto.documentChecklist
+          : (catalogContext.documentChecklist ??
+            buildDefaultDocumentChecklist(category));
+      const milestoneChecklist =
+        catalogContext.milestoneChecklist ??
+        buildDefaultMilestoneChecklist(category);
 
-    await this.prisma.auditLog.create({
-      data: {
-        actorId: actorId ?? null,
-        action: 'LEAD_CREATED',
-        entityType: 'Lead',
-        entityId: lead.id,
-        metadata: {
-          trackingCode: lead.trackingCode,
-          category: lead.category,
-          customerName: lead.customerName,
-          source: lead.source,
-          stage: lead.stage,
-          eligibilityStatus: lead.eligibilityStatus,
-          assignedToId: lead.assignedToId,
+      const lead = await tx.lead.create({
+        data: {
+          trackingCode,
+          category,
+          customerName: createLeadDto.customerName.trim(),
+          customerPhone: createLeadDto.customerPhone?.trim(),
+          customerEmail: createLeadDto.customerEmail?.toLowerCase().trim(),
+          source: createLeadDto.source,
+          destination: catalogContext.destination,
+          travelStartDate: createLeadDto.travelStartDate
+            ? new Date(createLeadDto.travelStartDate)
+            : null,
+          travelEndDate: createLeadDto.travelEndDate
+            ? new Date(createLeadDto.travelEndDate)
+            : null,
+          travelerCount: createLeadDto.travelerCount,
+          budget: resolvedBudget,
+          requirements: createLeadDto.requirements?.trim(),
+          stage: createLeadDto.stage,
+          eligibilityStatus: eligibility.status,
+          documentChecklist: documentChecklist as any,
+          milestoneChecklist: milestoneChecklist as any,
+          metadata: {
+            eligibilitySummary: eligibility.summary,
+            eligibilityReasons: eligibility.reasons,
+            eligibilityScore: eligibility.score,
+            ...mergedMetadata,
+          } as any,
+          visaServiceId: catalogContext.visaServiceId ?? null,
+          allocatedSlots: catalogContext.visaServiceId ? paxCount : 1,
+          assignedToId,
         },
-      },
-    });
+        include: {
+          assignedTo: {
+            select: { id: true, name: true, email: true },
+          },
+        },
+      });
 
-    return lead;
+      await tx.auditLog.create({
+        data: {
+          actorId: actorId ?? null,
+          action: 'LEAD_CREATED',
+          entityType: 'Lead',
+          entityId: lead.id,
+          metadata: {
+            trackingCode: lead.trackingCode,
+            category: lead.category,
+            customerName: lead.customerName,
+            source: lead.source,
+            stage: lead.stage,
+            eligibilityStatus: lead.eligibilityStatus,
+            assignedToId: lead.assignedToId,
+            visaServiceId: lead.visaServiceId,
+            allocatedSlots: lead.allocatedSlots,
+          },
+        },
+      });
+
+      return lead;
+    });
   }
 
   private mapVisaCategoryToSector(
@@ -138,16 +153,28 @@ export class LeadsService {
     );
   }
 
-  private async resolveCatalogContext(createLeadDto: CreateLeadDto) {
+  private async resolveCatalogContext(
+    tx: Prisma.TransactionClient,
+    createLeadDto: CreateLeadDto,
+    actorId: string | undefined,
+    paxCount: number,
+  ) {
     const fallbackCategory = (createLeadDto.category ??
       'TOUR') as SectorCategoryKey;
     const rawMeta = createLeadDto.metadata ?? {};
-    const visaServiceId = rawMeta['visaServiceId'];
+    const visaServiceId =
+      createLeadDto.visaServiceId ?? rawMeta['visaServiceId'];
     const packageId = rawMeta['packageId'];
-    const paxCount = Math.max(1, createLeadDto.travelerCount ?? 1);
 
     if (this.isUuid(visaServiceId)) {
-      const visaService = await this.prisma.visaService.findUnique({
+      await consumeVisaServiceSlot(tx, {
+        visaServiceId,
+        slots: paxCount,
+        actorId: actorId ?? null,
+        trigger: 'STAFF_LEAD_CREATED',
+      });
+
+      const visaService = await tx.visaService.findUnique({
         where: { id: visaServiceId },
         include: {
           country: { select: { id: true, name: true } },
@@ -188,6 +215,7 @@ export class LeadsService {
             : undefined;
 
         return {
+          visaServiceId: visaService.id,
           category,
           destination,
           budget,
@@ -205,7 +233,7 @@ export class LeadsService {
     }
 
     if (this.isUuid(packageId)) {
-      const pkg = await this.prisma.package.findUnique({
+      const pkg = await tx.package.findUnique({
         where: { id: packageId },
       });
 
@@ -223,6 +251,7 @@ export class LeadsService {
             : undefined;
 
         return {
+          visaServiceId: null as string | null,
           category,
           destination,
           budget,
@@ -237,6 +266,7 @@ export class LeadsService {
     }
 
     return {
+      visaServiceId: null as string | null,
       category: fallbackCategory,
       destination: createLeadDto.destination?.trim(),
       budget: createLeadDto.budget,

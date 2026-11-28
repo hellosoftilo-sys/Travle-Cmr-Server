@@ -102,6 +102,7 @@ export class CountriesService {
       baseWhere['visaServices'] = {
         some: {
           publicationStatus: VisaPublicationStatus.PUBLISHED,
+          availableQuantity: { gt: 0 },
           category: query.category,
         },
       };
@@ -128,6 +129,7 @@ export class CountriesService {
           visaServices: {
             where: {
               publicationStatus: VisaPublicationStatus.PUBLISHED,
+              availableQuantity: { gt: 0 },
             },
             orderBy: { displayOrder: 'asc' },
             select: {
@@ -141,13 +143,18 @@ export class CountriesService {
               estimatedProcessingTime: true,
               agencyServiceFee: true,
               currency: true,
+              totalQuantity: true,
+              availableQuantity: true,
               isFeatured: true,
             },
           },
           _count: {
             select: {
               visaServices: {
-                where: { publicationStatus: VisaPublicationStatus.PUBLISHED },
+                where: {
+                  publicationStatus: VisaPublicationStatus.PUBLISHED,
+                  availableQuantity: { gt: 0 },
+                },
               },
             },
           },
@@ -169,6 +176,7 @@ export class CountriesService {
         visaServices: {
           where: {
             publicationStatus: VisaPublicationStatus.PUBLISHED,
+            availableQuantity: { gt: 0 },
           },
           orderBy: [{ displayOrder: 'asc' }, { createdAt: 'desc' }],
           include: {
@@ -256,7 +264,8 @@ export class CountriesService {
     if (dto.slug !== undefined) data['slug'] = slugifyText(dto.slug);
     if (dto.flagEmoji !== undefined)
       data['flagEmoji'] = dto.flagEmoji?.trim() || null;
-    if (dto.flagUrl !== undefined) data['flagUrl'] = dto.flagUrl?.trim() || null;
+    if (dto.flagUrl !== undefined)
+      data['flagUrl'] = dto.flagUrl?.trim() || null;
     if (dto.coverImageUrl !== undefined)
       data['coverImageUrl'] = dto.coverImageUrl?.trim() || null;
     if (dto.shortIntro !== undefined)
@@ -343,4 +352,3 @@ export class CountriesService {
     };
   }
 }
-

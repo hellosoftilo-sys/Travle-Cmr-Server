@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
@@ -45,7 +46,10 @@ export class VisaServicesService {
         where: {
           coverageStatus: { not: CountryCoverageStatus.ARCHIVED },
           visaServices: {
-            some: { publicationStatus: VisaPublicationStatus.PUBLISHED },
+            some: {
+              publicationStatus: VisaPublicationStatus.PUBLISHED,
+              availableQuantity: { gt: 0 },
+            },
           },
         },
       }),
@@ -110,6 +114,18 @@ export class VisaServicesService {
     const title = dto.title.trim();
     const slug = slugifyText(dto.slug || title);
 
+    if (dto.availableQuantity !== undefined && dto.availableQuantity < 1) {
+      throw new BadRequestException(
+        'Visa service available quantity must be at least 1',
+      );
+    }
+
+    const availableQuantity = Math.max(1, dto.availableQuantity ?? 1);
+    const totalQuantity = Math.max(
+      availableQuantity,
+      dto.totalQuantity ?? availableQuantity,
+    );
+
     const existing = await this.prisma.visaService.findUnique({
       where: {
         countryId_slug: {
@@ -145,10 +161,11 @@ export class VisaServicesService {
         lastVerifiedAt: dto.lastVerifiedAt
           ? new Date(dto.lastVerifiedAt)
           : new Date(),
+        totalQuantity,
+        availableQuantity,
         displayOrder: dto.displayOrder ?? 0,
         isFeatured: dto.isFeatured ?? false,
-        publicationStatus:
-          dto.publicationStatus ?? VisaPublicationStatus.DRAFT,
+        publicationStatus: dto.publicationStatus ?? VisaPublicationStatus.DRAFT,
         serviceStatus:
           dto.serviceStatus ?? AgencyServiceStatus.ACCEPTING_INQUIRIES,
         seoTitle: dto.seoTitle?.trim() || null,
@@ -168,7 +185,15 @@ export class VisaServicesService {
             : undefined,
       },
       include: {
-        country: { select: { id: true, name: true, slug: true, isoCode: true, flagEmoji: true } },
+        country: {
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+            isoCode: true,
+            flagEmoji: true,
+          },
+        },
         requirements: { orderBy: { displayOrder: 'asc' } },
       },
     });
@@ -195,6 +220,7 @@ export class VisaServicesService {
   async findPublicAll(query: VisaServiceQueryDto) {
     const baseWhere: Record<string, unknown> = {
       publicationStatus: VisaPublicationStatus.PUBLISHED,
+      availableQuantity: { gt: 0 },
       country: {
         coverageStatus: { not: CountryCoverageStatus.ARCHIVED },
         ...(query.countrySlug
@@ -206,7 +232,12 @@ export class VisaServicesService {
     const { where, skip, take, orderBy, page, limit } = buildPrismaQuery({
       query,
       searchableFields: VISA_SERVICE_SEARCHABLE_FIELDS,
-      exactFilterFields: ['countryId', 'category', 'serviceStatus', 'isFeatured'],
+      exactFilterFields: [
+        'countryId',
+        'category',
+        'serviceStatus',
+        'isFeatured',
+      ],
       allowedSortFields: VISA_SERVICE_ALLOWED_SORT_FIELDS,
       defaultSortBy: 'displayOrder',
       defaultSortOrder: 'asc',
@@ -253,6 +284,7 @@ export class VisaServicesService {
       where: {
         slug: normalizedServiceSlug,
         publicationStatus: VisaPublicationStatus.PUBLISHED,
+        availableQuantity: { gt: 0 },
         country: {
           slug: normalizedCountrySlug,
           coverageStatus: { not: CountryCoverageStatus.ARCHIVED },
@@ -273,6 +305,7 @@ export class VisaServicesService {
               where: {
                 slug: { not: normalizedServiceSlug },
                 publicationStatus: VisaPublicationStatus.PUBLISHED,
+                availableQuantity: { gt: 0 },
               },
               orderBy: { displayOrder: 'asc' },
               select: {
@@ -286,6 +319,8 @@ export class VisaServicesService {
                 estimatedProcessingTime: true,
                 agencyServiceFee: true,
                 currency: true,
+                totalQuantity: true,
+                availableQuantity: true,
               },
             },
           },
@@ -431,12 +466,52 @@ export class VisaServicesService {
         ? new Date(dto.lastVerifiedAt)
         : null;
     }
+    const nextAvailableQuantity =
+      dto.availableQuantity !== undefined
+        ? dto.availableQuantity
+        : current.availableQuantity;
+
+    const nextTotalQuantity =
+      dto.totalQuantity !== undefined
+        ? Math.max(nextAvailableQuantity, dto.totalQuantity)
+        : Math.max(current.totalQuantity, nextAvailableQuantity);
+
+    const nextPublicationStatus =
+      dto.publicationStatus ?? current.publicationStatus;
+
+    if (
+      dto.publicationStatus === VisaPublicationStatus.PUBLISHED &&
+      nextAvailableQuantity <= 0
+    ) {
+      throw new ConflictException(
+        'Cannot publish a visa service with 0 available slots. Increase available quantity to at least 1 first.',
+      );
+    }
+
+    if (dto.availableQuantity !== undefined) {
+      data['availableQuantity'] = nextAvailableQuantity;
+    }
+    if (
+      dto.totalQuantity !== undefined ||
+      dto.availableQuantity !== undefined
+    ) {
+      data['totalQuantity'] = nextTotalQuantity;
+    }
+
     if (dto.displayOrder !== undefined) data['displayOrder'] = dto.displayOrder;
     if (dto.isFeatured !== undefined) data['isFeatured'] = dto.isFeatured;
     if (dto.publicationStatus !== undefined)
       data['publicationStatus'] = dto.publicationStatus;
     if (dto.serviceStatus !== undefined)
       data['serviceStatus'] = dto.serviceStatus;
+    if (
+      nextAvailableQuantity <= 0 &&
+      nextPublicationStatus !== VisaPublicationStatus.ARCHIVED
+    ) {
+      data['publicationStatus'] = VisaPublicationStatus.DRAFT;
+      data['serviceStatus'] = AgencyServiceStatus.TEMPORARILY_PAUSED;
+      data['isFeatured'] = false;
+    }
     if (dto.seoTitle !== undefined)
       data['seoTitle'] = dto.seoTitle?.trim() || null;
     if (dto.seoDescription !== undefined)
@@ -489,11 +564,15 @@ export class VisaServicesService {
             title: current.title,
             publicationStatus: current.publicationStatus,
             serviceStatus: current.serviceStatus,
+            availableQuantity: current.availableQuantity,
+            totalQuantity: current.totalQuantity,
           },
           after: {
             title: updated.title,
             publicationStatus: updated.publicationStatus,
             serviceStatus: updated.serviceStatus,
+            availableQuantity: updated.availableQuantity,
+            totalQuantity: updated.totalQuantity,
           },
         },
       },
@@ -547,4 +626,3 @@ export class VisaServicesService {
     };
   }
 }
-

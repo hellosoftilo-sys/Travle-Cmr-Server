@@ -76,7 +76,8 @@ export class CreateVisaServiceDto {
 
   @ApiPropertyOptional({
     example: 'student-visa-assistance',
-    description: 'Scoped unique slug within the country (auto-generated if omitted)',
+    description:
+      'Scoped unique slug within the country (auto-generated if omitted)',
   })
   @IsString()
   @IsOptional()
@@ -182,6 +183,26 @@ export class CreateVisaServiceDto {
   @IsOptional()
   lastVerifiedAt?: string;
 
+  @ApiPropertyOptional({
+    description: 'Available visa quota slots (minimum 1, default 1)',
+    default: 1,
+    minimum: 1,
+  })
+  @IsInt()
+  @Min(1)
+  @IsOptional()
+  availableQuantity: number = 1;
+
+  @ApiPropertyOptional({
+    description:
+      'Total allocated visa quota slots (defaults to availableQuantity, minimum 1)',
+    minimum: 1,
+  })
+  @IsInt()
+  @Min(1)
+  @IsOptional()
+  totalQuantity?: number;
+
   @ApiPropertyOptional({ default: 0 })
   @IsInt()
   @Min(0)
@@ -221,4 +242,3 @@ export class CreateVisaServiceDto {
   @MaxLength(320)
   seoDescription?: string;
 }
-
