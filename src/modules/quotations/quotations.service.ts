@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -9,8 +10,10 @@ import { QuotationPdfService } from './quotation-pdf.service.js';
 import { CreateQuotationDto } from './dto/create-quotation.dto.js';
 import { UpdateQuotationDto } from './dto/update-quotation.dto.js';
 import { CreateQuotationItemDto } from './dto/create-quotation-item.dto.js';
+import { computeLeadFinancialSummary } from '../../common/utils/finance.util.js';
 import {
   LeadStage,
+  PaymentStatus,
   QuotationStatus,
 } from '../../generated/prisma/client.js';
 
@@ -48,7 +51,9 @@ export class QuotationsService {
 
     const discount = new Decimal(discountInput || 0).toDecimalPlaces(2);
     const rawTaxable = subtotal.minus(discount);
-    const taxableAmount = rawTaxable.greaterThan(0) ? rawTaxable : new Decimal(0);
+    const taxableAmount = rawTaxable.greaterThan(0)
+      ? rawTaxable
+      : new Decimal(0);
     const taxRate = new Decimal(taxRatePercent || 0);
     const taxAmount = taxableAmount
       .times(taxRate.dividedBy(100))
@@ -90,7 +95,11 @@ export class QuotationsService {
       ? new Date(dto.validUntil)
       : new Date(Date.now() + validityDays * 24 * 60 * 60 * 1000);
 
-    const pricing = this.calculatePricing(dto.items, dto.discount, defaultTaxRate);
+    const pricing = this.calculatePricing(
+      dto.items,
+      dto.discount,
+      defaultTaxRate,
+    );
 
     // Generate unique human-readable Quote number: Q-YYYYMM-XXXX
     const datePrefix = new Date().toISOString().slice(0, 7).replace('-', '');
@@ -183,6 +192,13 @@ export class QuotationsService {
         lead: true,
         createdBy: { select: { id: true, name: true, email: true } },
         approvedBy: { select: { id: true, name: true, email: true } },
+        payments: {
+          orderBy: [{ paidAt: 'desc' }, { createdAt: 'desc' }],
+          include: {
+            recordedBy: { select: { id: true, name: true, email: true } },
+            voidedBy: { select: { id: true, name: true, email: true } },
+          },
+        },
       },
     });
 
@@ -212,8 +228,13 @@ export class QuotationsService {
           currency: it.currency,
         }));
 
-      const discount = dto.discount !== undefined ? dto.discount : Number(current.discount);
-      const pricing = this.calculatePricing(itemsToCalculate, discount, defaultTaxRate);
+      const discount =
+        dto.discount !== undefined ? dto.discount : Number(current.discount);
+      const pricing = this.calculatePricing(
+        itemsToCalculate,
+        discount,
+        defaultTaxRate,
+      );
 
       return this.prisma.$transaction(async (tx) => {
         if (dto.items) {
@@ -234,8 +255,13 @@ export class QuotationsService {
             discount: pricing.discount,
             taxAmount: pricing.taxAmount,
             grandTotal: pricing.grandTotal,
-            validUntil: dto.validUntil ? new Date(dto.validUntil) : current.validUntil,
-            termsAndConditions: dto.termsAndConditions !== undefined ? dto.termsAndConditions : current.termsAndConditions,
+            validUntil: dto.validUntil
+              ? new Date(dto.validUntil)
+              : current.validUntil,
+            termsAndConditions:
+              dto.termsAndConditions !== undefined
+                ? dto.termsAndConditions
+                : current.termsAndConditions,
             notes: dto.notes !== undefined ? dto.notes : current.notes,
           },
           include: {
@@ -275,8 +301,13 @@ export class QuotationsService {
         currency: it.currency,
       }));
 
-    const discount = dto.discount !== undefined ? dto.discount : Number(current.discount);
-    const pricing = this.calculatePricing(itemsToCalculate, discount, defaultTaxRate);
+    const discount =
+      dto.discount !== undefined ? dto.discount : Number(current.discount);
+    const pricing = this.calculatePricing(
+      itemsToCalculate,
+      discount,
+      defaultTaxRate,
+    );
     const newRevisionNumber = current.revision + 1;
 
     return this.prisma.$transaction(async (tx) => {
@@ -291,8 +322,13 @@ export class QuotationsService {
           discount: pricing.discount,
           taxAmount: pricing.taxAmount,
           grandTotal: pricing.grandTotal,
-          validUntil: dto.validUntil ? new Date(dto.validUntil) : current.validUntil,
-          termsAndConditions: dto.termsAndConditions !== undefined ? dto.termsAndConditions : current.termsAndConditions,
+          validUntil: dto.validUntil
+            ? new Date(dto.validUntil)
+            : current.validUntil,
+          termsAndConditions:
+            dto.termsAndConditions !== undefined
+              ? dto.termsAndConditions
+              : current.termsAndConditions,
           notes: dto.notes !== undefined ? dto.notes : current.notes,
           createdById: actorId,
           items: {
@@ -335,6 +371,23 @@ export class QuotationsService {
       throw new BadRequestException('Cannot approve a voided quotation');
     }
 
+    const existingConfirmedPayments = await this.prisma.payment.findMany({
+      where: {
+        leadId: quotation.leadId,
+        status: PaymentStatus.CONFIRMED,
+      },
+      select: { amount: true },
+    });
+    const totalPaidAlready = existingConfirmedPayments.reduce(
+      (sum, item) => sum.plus(new Decimal(String(item.amount))),
+      new Decimal(0),
+    );
+    if (new Decimal(String(quotation.grandTotal)).lessThan(totalPaidAlready)) {
+      throw new ConflictException(
+        `Approved bill total (${Number(quotation.grandTotal).toFixed(2)}) cannot be less than confirmed payments already collected (${totalPaidAlready.toFixed(2)} ${quotation.currency})`,
+      );
+    }
+
     const approved = await this.prisma.quotation.update({
       where: { id },
       data: {
@@ -375,7 +428,31 @@ export class QuotationsService {
       );
     }
 
-    const settings = await this.prisma.agencySettings.findFirst();
+    const [settings, confirmedPayments] = await Promise.all([
+      this.prisma.agencySettings.findFirst(),
+      this.prisma.payment.findMany({
+        where: {
+          leadId: quote.leadId,
+          status: PaymentStatus.CONFIRMED,
+        },
+        orderBy: { paidAt: 'asc' },
+        select: {
+          receiptNumber: true,
+          paidAt: true,
+          method: true,
+          amount: true,
+          currency: true,
+          note: true,
+          status: true,
+        },
+      }),
+    ]);
+
+    const finance = computeLeadFinancialSummary({
+      approvedQuotations: [quote],
+      payments: confirmedPayments,
+      fallbackCurrency: quote.currency,
+    });
 
     const pdfBuffer = await this.pdfService.generatePdf({
       quoteNumber: quote.quoteNumber,
@@ -386,6 +463,16 @@ export class QuotationsService {
       discount: quote.discount.toString(),
       taxAmount: quote.taxAmount.toString(),
       grandTotal: quote.grandTotal.toString(),
+      totalPaid: finance.totalPaid,
+      dueAmount: finance.dueAmount,
+      paymentStatus: finance.paymentStatus,
+      payments: confirmedPayments.map((p) => ({
+        receiptNumber: p.receiptNumber,
+        paidAt: p.paidAt,
+        method: p.method,
+        amount: p.amount.toString(),
+        note: p.note,
+      })),
       createdAt: quote.createdAt,
       validUntil: quote.validUntil,
       termsAndConditions: quote.termsAndConditions,

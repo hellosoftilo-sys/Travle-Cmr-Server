@@ -11,6 +11,7 @@ describe('DashboardService', () => {
     prismaMock = {
       lead: {
         groupBy: vi.fn(),
+        findMany: vi.fn(),
       },
       quotation: {
         groupBy: vi.fn(),
@@ -43,6 +44,21 @@ describe('DashboardService', () => {
       _sum: { grandTotal: 250000 },
     });
     prismaMock.followUpTask.findMany.mockResolvedValue([{ id: 'task-1' }]);
+    prismaMock.lead.findMany.mockResolvedValue([
+      {
+        id: 'lead-1',
+        quotations: [
+          {
+            id: 'q-1',
+            quoteNumber: 'Q-202611-0001',
+            revision: 1,
+            grandTotal: 250000,
+            currency: 'BDT',
+          },
+        ],
+        payments: [{ amount: 100000, status: 'CONFIRMED', currency: 'BDT' }],
+      },
+    ]);
 
     const summary = await service.getSummary();
 
@@ -64,6 +80,15 @@ describe('DashboardService', () => {
       draftCount: 0,
       approvedCount: 4,
       wonRevenue: 250000,
+    });
+    expect(summary.finances).toEqual({
+      totalBilled: 250000,
+      totalCollected: 100000,
+      totalDue: 150000,
+      confirmedPaymentsCount: 1,
+      paidFilesCount: 0,
+      partialFilesCount: 1,
+      unpaidFilesCount: 0,
     });
     expect(summary.followUps).toEqual({
       openCount: 6,

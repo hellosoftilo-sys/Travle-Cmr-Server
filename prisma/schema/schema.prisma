@@ -97,6 +97,21 @@ enum AgencyServiceStatus {
   NOT_OFFERED
 }
 
+enum PaymentMethod {
+  CASH
+  BANK_TRANSFER
+  BKASH
+  NAGAD
+  ROCKET
+  CARD
+  OTHER
+}
+
+enum PaymentStatus {
+  CONFIRMED
+  VOID
+}
+
 model StaffUser {
   id               String       @id @default(uuid())
   email            String       @unique
@@ -119,6 +134,8 @@ model StaffUser {
   auditLogs           AuditLog[]
   createdVisaServices VisaService[]   @relation("CreatedVisaServices")
   updatedVisaServices VisaService[]   @relation("UpdatedVisaServices")
+  recordedPayments    Payment[]       @relation("RecordedPayments")
+  voidedPayments      Payment[]       @relation("VoidedPayments")
 
   @@index([role, status])
   @@map("staff_users")
@@ -199,6 +216,7 @@ model Lead {
   notes         LeadNote[]
   followUpTasks FollowUpTask[]
   quotations    Quotation[]
+  payments      Payment[]
   aiDrafts      AiDraft[]
   visaInquiries VisaInquiry[]
 
@@ -266,11 +284,41 @@ model Quotation {
   createdAt          DateTime        @default(now())
   updatedAt          DateTime        @updatedAt
 
-  items QuotationItem[]
+  items    QuotationItem[]
+  payments Payment[]
 
   @@unique([quoteNumber, revision])
   @@index([leadId, status])
   @@map("quotations")
+}
+
+model Payment {
+  id            String        @id @default(uuid())
+  receiptNumber String        @unique
+  leadId        String
+  lead          Lead          @relation(fields: [leadId], references: [id], onDelete: Restrict)
+  quotationId   String
+  quotation     Quotation     @relation(fields: [quotationId], references: [id], onDelete: Restrict)
+  amount        Decimal       @db.Decimal(12, 2)
+  currency      String        @default("BDT")
+  method        PaymentMethod @default(CASH)
+  reference     String?
+  note          String?       @db.Text
+  paidAt        DateTime      @default(now())
+  status        PaymentStatus @default(CONFIRMED)
+  recordedById  String
+  recordedBy    StaffUser     @relation("RecordedPayments", fields: [recordedById], references: [id], onDelete: Restrict)
+  voidedById    String?
+  voidedBy      StaffUser?    @relation("VoidedPayments", fields: [voidedById], references: [id], onDelete: SetNull)
+  voidReason    String?
+  voidedAt      DateTime?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  @@index([leadId, status, paidAt])
+  @@index([quotationId, status])
+  @@index([paidAt])
+  @@map("payments")
 }
 
 model QuotationItem {

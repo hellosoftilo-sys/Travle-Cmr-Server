@@ -1,6 +1,13 @@
 import { Injectable } from '@nestjs/common';
+import { Decimal } from 'decimal.js';
 import { PrismaService } from '../../database/prisma.service.js';
-import { FollowUpStatus, LeadStage, QuotationStatus } from '../../generated/prisma/client.js';
+import { computeLeadFinancialSummary } from '../../common/utils/finance.util.js';
+import {
+  FollowUpStatus,
+  LeadStage,
+  PaymentStatus,
+  QuotationStatus,
+} from '../../generated/prisma/client.js';
 
 @Injectable()
 export class DashboardService {
@@ -17,6 +24,7 @@ export class DashboardService {
       overdueFollowUps,
       wonRevenueRaw,
       upcomingTasks,
+      billedLeads,
     ] = await Promise.all([
       this.prisma.lead.groupBy({
         by: ['stage'],
@@ -30,7 +38,9 @@ export class DashboardService {
         _count: { _all: true },
       }),
       this.prisma.package.count({ where: { isArchived: false } }),
-      this.prisma.followUpTask.count({ where: { status: FollowUpStatus.OPEN } }),
+      this.prisma.followUpTask.count({
+        where: { status: FollowUpStatus.OPEN },
+      }),
       this.prisma.followUpTask.count({
         where: {
           status: FollowUpStatus.OPEN,
@@ -68,6 +78,42 @@ export class DashboardService {
           },
         },
       }),
+      this.prisma.lead.findMany({
+        where: {
+          OR: [
+            { quotations: { some: { status: QuotationStatus.APPROVED } } },
+            { payments: { some: { status: PaymentStatus.CONFIRMED } } },
+          ],
+        },
+        select: {
+          id: true,
+          quotations: {
+            where: { status: QuotationStatus.APPROVED },
+            orderBy: [
+              { approvedAt: 'desc' },
+              { revision: 'desc' },
+              { createdAt: 'desc' },
+            ],
+            select: {
+              id: true,
+              quoteNumber: true,
+              revision: true,
+              grandTotal: true,
+              currency: true,
+              approvedAt: true,
+              createdAt: true,
+            },
+          },
+          payments: {
+            where: { status: PaymentStatus.CONFIRMED },
+            select: {
+              amount: true,
+              status: true,
+              currency: true,
+            },
+          },
+        },
+      }),
     ]);
 
     const leadsByStage: Record<LeadStage, number> = {
@@ -95,6 +141,29 @@ export class DashboardService {
       }
     }
 
+    let totalBilled = new Decimal(0);
+    let totalCollected = new Decimal(0);
+    let totalDue = new Decimal(0);
+    let confirmedPaymentsCount = 0;
+    let paidFilesCount = 0;
+    let partialFilesCount = 0;
+    let unpaidFilesCount = 0;
+
+    for (const lead of billedLeads ?? []) {
+      const summary = computeLeadFinancialSummary({
+        approvedQuotations: lead.quotations ?? [],
+        payments: lead.payments ?? [],
+      });
+      totalBilled = totalBilled.plus(summary.totalBilled);
+      totalCollected = totalCollected.plus(summary.totalPaid);
+      totalDue = totalDue.plus(summary.dueAmount);
+      confirmedPaymentsCount += summary.confirmedCount;
+
+      if (summary.paymentStatus === 'PAID') paidFilesCount += 1;
+      else if (summary.paymentStatus === 'PARTIAL') partialFilesCount += 1;
+      else if (summary.paymentStatus === 'UNPAID') unpaidFilesCount += 1;
+    }
+
     return {
       leads: {
         total: totalLeads,
@@ -108,6 +177,15 @@ export class DashboardService {
         approvedCount: approvedQuotes,
         wonRevenue: Number(wonRevenueRaw._sum.grandTotal || 0),
       },
+      finances: {
+        totalBilled: totalBilled.toDecimalPlaces(2).toNumber(),
+        totalCollected: totalCollected.toDecimalPlaces(2).toNumber(),
+        totalDue: totalDue.toDecimalPlaces(2).toNumber(),
+        confirmedPaymentsCount,
+        paidFilesCount,
+        partialFilesCount,
+        unpaidFilesCount,
+      },
       followUps: {
         openCount: openFollowUps,
         overdueCount: overdueFollowUps,
@@ -120,4 +198,3 @@ export class DashboardService {
     };
   }
 }
-

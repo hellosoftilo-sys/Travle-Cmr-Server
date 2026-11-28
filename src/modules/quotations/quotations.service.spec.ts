@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { QuotationsService } from './quotations.service.js';
 import { QuotationPdfService } from './quotation-pdf.service.js';
 import { PrismaService } from '../../database/prisma.service.js';
@@ -21,6 +21,9 @@ describe('QuotationsService', () => {
     quotationItem: {
       deleteMany: vi.fn(),
       createMany: vi.fn(),
+    },
+    payment: {
+      findMany: vi.fn(),
     },
     auditLog: { create: vi.fn() },
     $transaction: vi.fn((cb) => cb(mockPrismaService)),
@@ -81,6 +84,26 @@ describe('QuotationsService', () => {
 
       await expect(service.generatePdf('quote-1')).rejects.toThrow(
         BadRequestException,
+      );
+    });
+  });
+
+  describe('approve guard', () => {
+    it('rejects approving a quotation whose total is less than already confirmed payments', async () => {
+      mockPrismaService.quotation.findUnique.mockResolvedValue({
+        id: 'quote-2',
+        leadId: 'lead-1',
+        status: QuotationStatus.DRAFT,
+        grandTotal: 40000,
+        currency: 'BDT',
+        lead: { customerName: 'Test' },
+        items: [],
+        payments: [],
+      });
+      mockPrismaService.payment.findMany.mockResolvedValue([{ amount: 50000 }]);
+
+      await expect(service.approve('quote-2', 'admin-1')).rejects.toThrow(
+        ConflictException,
       );
     });
   });

@@ -1,10 +1,13 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service.js';
 import {
+  PaymentStatus,
   Prisma,
+  QuotationStatus,
   ServiceCategory,
   VisaCategory,
 } from '../../generated/prisma/client.js';
+import { computeLeadFinancialSummary } from '../../common/utils/finance.util.js';
 import { CreateLeadDto } from './dto/create-lead.dto.js';
 import { UpdateLeadDto } from './dto/update-lead.dto.js';
 import {
@@ -380,6 +383,31 @@ export class LeadsService {
           assignedTo: {
             select: { id: true, name: true, email: true },
           },
+          quotations: {
+            where: { status: QuotationStatus.APPROVED },
+            orderBy: [
+              { approvedAt: 'desc' },
+              { revision: 'desc' },
+              { createdAt: 'desc' },
+            ],
+            select: {
+              id: true,
+              quoteNumber: true,
+              revision: true,
+              grandTotal: true,
+              currency: true,
+              approvedAt: true,
+              createdAt: true,
+            },
+          },
+          payments: {
+            where: { status: PaymentStatus.CONFIRMED },
+            select: {
+              amount: true,
+              status: true,
+              currency: true,
+            },
+          },
           _count: {
             select: {
               notes: true,
@@ -391,7 +419,15 @@ export class LeadsService {
       }),
     ]);
 
-    return createPaginatedResponse(data, total, page, limit);
+    const enriched = data.map((lead) => ({
+      ...lead,
+      financialSummary: computeLeadFinancialSummary({
+        approvedQuotations: lead.quotations ?? [],
+        payments: lead.payments ?? [],
+      }),
+    }));
+
+    return createPaginatedResponse(enriched, total, page, limit);
   }
 
   async findOne(id: string) {
@@ -400,6 +436,16 @@ export class LeadsService {
       include: {
         assignedTo: {
           select: { id: true, name: true, email: true },
+        },
+        visaService: {
+          select: {
+            id: true,
+            title: true,
+            category: true,
+            agencyServiceFee: true,
+            currency: true,
+            country: { select: { id: true, name: true } },
+          },
         },
         notes: {
           orderBy: { createdAt: 'desc' },
@@ -414,16 +460,21 @@ export class LeadsService {
           },
         },
         quotations: {
-          orderBy: { createdAt: 'desc' },
-          select: {
-            id: true,
-            quoteNumber: true,
-            revision: true,
-            status: true,
-            grandTotal: true,
-            currency: true,
-            validUntil: true,
-            createdAt: true,
+          orderBy: [{ quoteNumber: 'desc' }, { revision: 'desc' }],
+          include: {
+            items: { orderBy: { orderIndex: 'asc' } },
+            createdBy: { select: { id: true, name: true, email: true } },
+            approvedBy: { select: { id: true, name: true, email: true } },
+          },
+        },
+        payments: {
+          orderBy: [{ paidAt: 'desc' }, { createdAt: 'desc' }],
+          include: {
+            quotation: {
+              select: { id: true, quoteNumber: true, revision: true },
+            },
+            recordedBy: { select: { id: true, name: true, email: true } },
+            voidedBy: { select: { id: true, name: true, email: true } },
           },
         },
       },
@@ -433,7 +484,18 @@ export class LeadsService {
       throw new NotFoundException(`Lead with ID ${id} not found`);
     }
 
-    return lead;
+    const approvedQuotations = (lead.quotations ?? []).filter(
+      (q) => q.status === QuotationStatus.APPROVED,
+    );
+    const financialSummary = computeLeadFinancialSummary({
+      approvedQuotations,
+      payments: lead.payments ?? [],
+    });
+
+    return {
+      ...lead,
+      financialSummary,
+    };
   }
 
   async update(id: string, updateLeadDto: UpdateLeadDto, actorId: string) {

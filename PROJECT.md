@@ -72,7 +72,7 @@ Build a **private, agency-branded web application** that centralizes travel pack
 | Generate AI response draft | Yes | Yes | Yes |
 | Approve/send quote | Yes | Yes, if authorized | Yes, if authorized |
 | Confirm bookings | Yes | Only by assigned permission | Yes, if authorized |
-| Verify payment records | Yes | No by default | Only by assigned permission |
+| Verify payment records | Yes | Can record confirmed payments (`Void` admin-only) | Only by assigned permission |
 | View sensitive analytics | Yes | Limited | Limited |
 
 - Start MVP with `OWNER_ADMIN` and `SALES_AGENT`; add fine-grained permissions only where needed.
@@ -128,16 +128,18 @@ The releases are **sequential scope gates**, not fixed calendar commitments. Rel
 
 **Gate:** Verified provider access and compliance, clear consent/retention policy, evaluated AI answer quality, and signed channel-related scope/costs.
 
-### V2 — Booking and payment operations **[FUTURE / NOT APPROVED]**
+### V2 — Payment Ledger, Installments & Balance Due **[APPROVED — ACTIVE SCOPE]**
 
-**Proposed scope**
-- Booking records linked to leads and quotes; booking status and itinerary confirmation.
-- Traveler information collection with field minimization and access restrictions.
-- Manual payment entries, proof attachment, balance due and basic receipts.
-- Booking operations board, due reminders, approval-based follow-up queue.
-- Cancellation/change policy tracking, confirmation documents, operational reports.
+**Owner approval decision (2026-11-29):** Project owner approved manual payment entries, multi-installment history, server-computed paid/due balances, overpayment blocking, payment receipts / PDF balance summaries, and a dedicated Finances & Due Ledger view alongside Lead Billing. (Automated payment gateways and live WhatsApp/Messenger channel inbox remain unapproved/out of scope.)
 
-**Gate:** Client-approved booking lifecycle, cancellation/refund policies, financial reconciliation rules, and explicit staff approval controls. Do **not** interpret a message or screenshot alone as proof of payment.
+**Approved V2 Financial Scope & Rules**
+- Manual payment entries linked to an `APPROVED` quotation/bill and `Lead`, supporting multiple installments across payment methods (`CASH`, `BANK_TRANSFER`, `BKASH`, `NAGAD`, `ROCKET`, `CARD`, `OTHER`).
+- Server-authoritative `Decimal` calculation for `totalBilled`, `totalPaid`, `dueAmount`, and payment status (`NO_BILL`, `UNPAID`, `PARTIAL`, `PAID`).
+- Overpayment strictly blocked server-side (`amount <= remainingDue`).
+- Both `OWNER_ADMIN` and `SALES_AGENT` may record confirmed installment payments; only `OWNER_ADMIN` may `VOID` a mistaken entry with mandatory reason and immutable `AuditLog`.
+- Branded quotation/statement PDFs include Paid/Due totals and payment summary; individual payment receipts (`GET /payments/:id/receipt`) and `/dashboard/finances` ledger supported.
+
+*(Future V2 items not yet requested, such as standalone booking/supplier/cancellation workflows, remain deferred until separately confirmed.)*
 
 ### V3 — Advanced AI and operations intelligence **[FUTURE / NOT APPROVED]**
 

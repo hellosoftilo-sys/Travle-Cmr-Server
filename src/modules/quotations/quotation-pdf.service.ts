@@ -10,6 +10,16 @@ export interface PdfQuotationData {
   discount: string | number;
   taxAmount: string | number;
   grandTotal: string | number;
+  totalPaid?: string | number;
+  dueAmount?: string | number;
+  paymentStatus?: string;
+  payments?: Array<{
+    receiptNumber: string;
+    paidAt: Date | string;
+    method: string;
+    amount: string | number;
+    note?: string | null;
+  }>;
   createdAt: Date;
   validUntil: Date;
   termsAndConditions: string;
@@ -87,7 +97,9 @@ export class QuotationPdfService {
     });
 
     y -= 14;
-    const contactText = [data.agencyPhone, data.agencyEmail].filter(Boolean).join(' | ');
+    const contactText = [data.agencyPhone, data.agencyEmail]
+      .filter(Boolean)
+      .join(' | ');
     if (contactText) {
       page.drawText(contactText, {
         x: 50,
@@ -146,7 +158,9 @@ export class QuotationPdfService {
     });
 
     y -= 14;
-    const clientContact = [data.customerPhone, data.customerEmail].filter(Boolean).join(' | ');
+    const clientContact = [data.customerPhone, data.customerEmail]
+      .filter(Boolean)
+      .join(' | ');
     if (clientContact) {
       page.drawText(clientContact, {
         x: 50,
@@ -178,22 +192,76 @@ export class QuotationPdfService {
       color: lightBg,
     });
 
-    page.drawText('ITEM DESCRIPTION', { x: 60, y: y + 2, size: 9, font: fontBold, color: primaryColor });
-    page.drawText('QTY', { x: 340, y: y + 2, size: 9, font: fontBold, color: primaryColor });
-    page.drawText(`UNIT (${data.currency})`, { x: 390, y: y + 2, size: 9, font: fontBold, color: primaryColor });
-    page.drawText(`TOTAL (${data.currency})`, { x: 470, y: y + 2, size: 9, font: fontBold, color: primaryColor });
+    page.drawText('ITEM DESCRIPTION', {
+      x: 60,
+      y: y + 2,
+      size: 9,
+      font: fontBold,
+      color: primaryColor,
+    });
+    page.drawText('QTY', {
+      x: 340,
+      y: y + 2,
+      size: 9,
+      font: fontBold,
+      color: primaryColor,
+    });
+    page.drawText(`UNIT (${data.currency})`, {
+      x: 390,
+      y: y + 2,
+      size: 9,
+      font: fontBold,
+      color: primaryColor,
+    });
+    page.drawText(`TOTAL (${data.currency})`, {
+      x: 470,
+      y: y + 2,
+      size: 9,
+      font: fontBold,
+      color: primaryColor,
+    });
 
     y -= 22;
 
     for (const item of data.items) {
-      page.drawText(item.title, { x: 60, y, size: 10, font: fontBold, color: textColor });
-      page.drawText(String(item.quantity), { x: 345, y, size: 9, font: fontRegular, color: textColor });
-      page.drawText(Number(item.unitPrice).toFixed(2), { x: 390, y, size: 9, font: fontRegular, color: textColor });
-      page.drawText(Number(item.totalPrice).toFixed(2), { x: 470, y, size: 9, font: fontBold, color: textColor });
+      page.drawText(item.title, {
+        x: 60,
+        y,
+        size: 10,
+        font: fontBold,
+        color: textColor,
+      });
+      page.drawText(String(item.quantity), {
+        x: 345,
+        y,
+        size: 9,
+        font: fontRegular,
+        color: textColor,
+      });
+      page.drawText(Number(item.unitPrice).toFixed(2), {
+        x: 390,
+        y,
+        size: 9,
+        font: fontRegular,
+        color: textColor,
+      });
+      page.drawText(Number(item.totalPrice).toFixed(2), {
+        x: 470,
+        y,
+        size: 9,
+        font: fontBold,
+        color: textColor,
+      });
 
       if (item.description) {
         y -= 12;
-        page.drawText(item.description.slice(0, 75), { x: 60, y, size: 8, font: fontRegular, color: mutedColor });
+        page.drawText(item.description.slice(0, 75), {
+          x: 60,
+          y,
+          size: 8,
+          font: fontRegular,
+          color: mutedColor,
+        });
       }
 
       y -= 16;
@@ -209,19 +277,55 @@ export class QuotationPdfService {
     y -= 15;
     const totalsX = width - 220;
 
-    page.drawText('Subtotal:', { x: totalsX, y, size: 9, font: fontRegular, color: mutedColor });
-    page.drawText(`${Number(data.subtotal).toFixed(2)} ${data.currency}`, { x: width - 100, y, size: 9, font: fontRegular, color: textColor });
+    page.drawText('Subtotal:', {
+      x: totalsX,
+      y,
+      size: 9,
+      font: fontRegular,
+      color: mutedColor,
+    });
+    page.drawText(`${Number(data.subtotal).toFixed(2)} ${data.currency}`, {
+      x: width - 100,
+      y,
+      size: 9,
+      font: fontRegular,
+      color: textColor,
+    });
 
     if (Number(data.discount) > 0) {
       y -= 14;
-      page.drawText('Discount:', { x: totalsX, y, size: 9, font: fontRegular, color: mutedColor });
-      page.drawText(`- ${Number(data.discount).toFixed(2)} ${data.currency}`, { x: width - 100, y, size: 9, font: fontRegular, color: rgb(0.8, 0.2, 0.2) });
+      page.drawText('Discount:', {
+        x: totalsX,
+        y,
+        size: 9,
+        font: fontRegular,
+        color: mutedColor,
+      });
+      page.drawText(`- ${Number(data.discount).toFixed(2)} ${data.currency}`, {
+        x: width - 100,
+        y,
+        size: 9,
+        font: fontRegular,
+        color: rgb(0.8, 0.2, 0.2),
+      });
     }
 
     if (Number(data.taxAmount) > 0) {
       y -= 14;
-      page.drawText('Tax / VAT:', { x: totalsX, y, size: 9, font: fontRegular, color: mutedColor });
-      page.drawText(`${Number(data.taxAmount).toFixed(2)} ${data.currency}`, { x: width - 100, y, size: 9, font: fontRegular, color: textColor });
+      page.drawText('Tax / VAT:', {
+        x: totalsX,
+        y,
+        size: 9,
+        font: fontRegular,
+        color: mutedColor,
+      });
+      page.drawText(`${Number(data.taxAmount).toFixed(2)} ${data.currency}`, {
+        x: width - 100,
+        y,
+        size: 9,
+        font: fontRegular,
+        color: textColor,
+      });
     }
 
     y -= 16;
@@ -233,43 +337,161 @@ export class QuotationPdfService {
       color: lightBg,
     });
 
-    page.drawText('GRAND TOTAL:', { x: totalsX, y: y + 2, size: 11, font: fontBold, color: primaryColor });
-    page.drawText(`${Number(data.grandTotal).toFixed(2)} ${data.currency}`, { x: width - 100, y: y + 2, size: 11, font: fontBold, color: primaryColor });
+    page.drawText('GRAND TOTAL:', {
+      x: totalsX,
+      y: y + 2,
+      size: 11,
+      font: fontBold,
+      color: primaryColor,
+    });
+    page.drawText(`${Number(data.grandTotal).toFixed(2)} ${data.currency}`, {
+      x: width - 100,
+      y: y + 2,
+      size: 11,
+      font: fontBold,
+      color: primaryColor,
+    });
+
+    if (data.totalPaid !== undefined && data.dueAmount !== undefined) {
+      y -= 18;
+      page.drawText('TOTAL PAID:', {
+        x: totalsX,
+        y,
+        size: 9,
+        font: fontBold,
+        color: rgb(0.08, 0.5, 0.25),
+      });
+      page.drawText(`${Number(data.totalPaid).toFixed(2)} ${data.currency}`, {
+        x: width - 100,
+        y,
+        size: 9,
+        font: fontBold,
+        color: rgb(0.08, 0.5, 0.25),
+      });
+
+      y -= 14;
+      const dueNum = Number(data.dueAmount);
+      const dueColor =
+        dueNum > 0 ? rgb(0.75, 0.35, 0.05) : rgb(0.08, 0.5, 0.25);
+      page.drawText('REMAINING DUE:', {
+        x: totalsX,
+        y,
+        size: 9,
+        font: fontBold,
+        color: dueColor,
+      });
+      page.drawText(`${dueNum.toFixed(2)} ${data.currency}`, {
+        x: width - 100,
+        y,
+        size: 9,
+        font: fontBold,
+        color: dueColor,
+      });
+    }
 
     // 5. Approval & Validity Stamp
-    y -= 40;
+    y -= 32;
     if (data.status === 'APPROVED' && data.approvedByName) {
-      const approvedDateStr = data.approvedAt ? new Date(data.approvedAt).toISOString().split('T')[0] : '';
-      page.drawText(`APPROVED BY: ${data.approvedByName} on ${approvedDateStr}`, {
+      const approvedDateStr = data.approvedAt
+        ? new Date(data.approvedAt).toISOString().split('T')[0]
+        : '';
+      const statusSuffix = data.paymentStatus
+        ? ` | Payment: ${data.paymentStatus}`
+        : '';
+      page.drawText(
+        `APPROVED BY: ${data.approvedByName} on ${approvedDateStr}${statusSuffix}`,
+        {
+          x: 50,
+          y,
+          size: 9,
+          font: fontBold,
+          color: rgb(0.1, 0.6, 0.3),
+        },
+      );
+    }
+
+    // 5.5. Installment Payment History (if payments recorded)
+    let activePage = page;
+    if (data.payments && data.payments.length > 0) {
+      if (y < 180) {
+        activePage = pdfDoc.addPage([595.28, 841.89]);
+        y = height - 50;
+      } else {
+        y -= 24;
+      }
+
+      activePage.drawText('PAYMENT HISTORY (CONFIRMED INSTALLMENTS)', {
         x: 50,
         y,
         size: 9,
         font: fontBold,
-        color: rgb(0.1, 0.6, 0.3),
+        color: primaryColor,
       });
+      y -= 14;
+
+      for (const p of data.payments.slice(0, 12)) {
+        if (y < 95) {
+          activePage = pdfDoc.addPage([595.28, 841.89]);
+          y = height - 50;
+        }
+        const paidDateStr = new Date(p.paidAt).toISOString().split('T')[0];
+        const methodLabel = p.method.replace(/_/g, ' ');
+        const notePart = p.note ? ` - ${p.note.slice(0, 32)}` : '';
+        activePage.drawText(
+          `${paidDateStr}  |  ${p.receiptNumber}  |  ${methodLabel}${notePart}`,
+          { x: 50, y, size: 8, font: fontRegular, color: textColor },
+        );
+        activePage.drawText(`${Number(p.amount).toFixed(2)} ${data.currency}`, {
+          x: width - 120,
+          y,
+          size: 8,
+          font: fontBold,
+          color: textColor,
+        });
+        y -= 13;
+      }
     }
 
     // 6. Terms & Conditions
-    y -= 25;
-    page.drawText('TERMS & CONDITIONS', { x: 50, y, size: 9, font: fontBold, color: primaryColor });
+    if (y < 110) {
+      activePage = pdfDoc.addPage([595.28, 841.89]);
+      y = height - 50;
+    } else {
+      y -= 20;
+    }
+    activePage.drawText('TERMS & CONDITIONS', {
+      x: 50,
+      y,
+      size: 9,
+      font: fontBold,
+      color: primaryColor,
+    });
     y -= 14;
 
     const termsLines = data.termsAndConditions.split('\n');
     for (const line of termsLines.slice(0, 6)) {
-      page.drawText(line.trim(), { x: 50, y, size: 8, font: fontRegular, color: mutedColor });
+      activePage.drawText(line.trim(), {
+        x: 50,
+        y,
+        size: 8,
+        font: fontRegular,
+        color: mutedColor,
+      });
       y -= 11;
     }
 
     // Footer
-    page.drawText('TravelPilot — Confidential Agency Quotation', {
-      x: width / 2 - 100,
-      y: 25,
-      size: 8,
-      font: fontRegular,
-      color: mutedColor,
-    });
+    activePage.drawText(
+      'TravelPilot — Confidential Agency Quotation & Billing Statement',
+      {
+        x: width / 2 - 125,
+        y: 25,
+        size: 8,
+        font: fontRegular,
+        color: mutedColor,
+      },
+    );
 
     return pdfDoc.save();
   }
 }
-

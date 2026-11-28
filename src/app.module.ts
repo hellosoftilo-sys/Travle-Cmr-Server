@@ -16,6 +16,7 @@ import { AuditModule } from './modules/audit/audit.module.js';
 import { CountriesModule } from './modules/countries/countries.module.js';
 import { VisaServicesModule } from './modules/visa-services/visa-services.module.js';
 import { VisaInquiriesModule } from './modules/visa-inquiries/visa-inquiries.module.js';
+import { PaymentsModule } from './modules/payments/payments.module.js';
 import { appConfig } from './config/env.config.js';
 import { validate } from './config/env.validation.js';
 
@@ -40,6 +41,7 @@ import { validate } from './config/env.validation.js';
     CountriesModule,
     VisaServicesModule,
     VisaInquiriesModule,
+    PaymentsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
