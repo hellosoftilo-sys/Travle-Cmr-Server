@@ -21,6 +21,17 @@ export class CreatePaymentDto {
   @IsOptional()
   quotationId?: string;
 
+  @ApiPropertyOptional({
+    description:
+      'Optional total bill cost if recording payment on a custom lead that has no catalog price yet',
+    minimum: 0.01,
+  })
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsPositive()
+  @IsOptional()
+  totalCost?: number;
+
   @ApiProperty({ example: 50000, minimum: 0.01 })
   @Type(() => Number)
   @IsNumber({ maxDecimalPlaces: 2 })

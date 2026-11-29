@@ -49,7 +49,7 @@ export class PaymentReceiptPdfService {
       font: fontBold,
       color: primaryColor,
     });
-    page.drawText('PAYMENT RECEIPT', {
+    page.drawText('INVOICE & RECEIPT', {
       x: width - 210,
       y,
       size: 16,
@@ -67,7 +67,7 @@ export class PaymentReceiptPdfService {
         color: mutedColor,
       });
     }
-    page.drawText(`Receipt #: ${data.receiptNumber}`, {
+    page.drawText(`Invoice #: ${data.receiptNumber}`, {
       x: width - 210,
       y,
       size: 10,

@@ -28,6 +28,7 @@ describe('PaymentsService', () => {
       quotation: {
         findMany: vi.fn(),
         findFirst: vi.fn(),
+        create: vi.fn(),
       },
       payment: {
         findFirst: vi.fn(),
@@ -148,10 +149,12 @@ describe('PaymentsService', () => {
     expect(prismaMock.payment.create).not.toHaveBeenCalled();
   });
 
-  it('rejects payment when no approved bill/quotation exists for the lead', async () => {
+  it('rejects payment when no approved bill/quotation exists and no total cost is set on the lead', async () => {
     prismaMock.lead.findUnique.mockResolvedValue({
       id: 'lead-no-quote',
       customerName: 'Karim',
+      budget: null,
+      visaService: null,
     });
     prismaMock.quotation.findMany.mockResolvedValue([]);
 
@@ -162,6 +165,61 @@ describe('PaymentsService', () => {
         'staff-1',
       ),
     ).rejects.toThrow(ConflictException);
+  });
+
+  it('auto-creates bill from lead VisaService total cost on first payment without manual quotation step', async () => {
+    prismaMock.lead.findUnique.mockResolvedValue({
+      id: 'lead-auto',
+      customerName: 'Rafiq',
+      trackingCode: 'SV-112233',
+      travelerCount: 1,
+      budget: 15000,
+      visaService: {
+        id: 'vs-1',
+        title: 'Canada Visitor Visa',
+        agencyServiceFee: 15000,
+        currency: 'BDT',
+        country: { name: 'Canada' },
+      },
+    });
+    prismaMock.quotation.findMany.mockResolvedValue([]);
+    prismaMock.quotation.findFirst.mockResolvedValue(null);
+    prismaMock.quotation.create.mockResolvedValue({
+      id: 'q-auto-1',
+      quoteNumber: 'Q-202611-0001',
+      revision: 1,
+      status: QuotationStatus.APPROVED,
+      grandTotal: 15000,
+      currency: 'BDT',
+    });
+    prismaMock.payment.findMany.mockResolvedValue([]);
+    prismaMock.payment.findFirst.mockResolvedValue(null);
+    prismaMock.payment.create.mockResolvedValue({
+      id: 'pay-auto-1',
+      receiptNumber: 'PAY-202611-0001',
+      leadId: 'lead-auto',
+      quotationId: 'q-auto-1',
+      amount: 5000,
+      currency: 'BDT',
+      method: PaymentMethod.CASH,
+      status: PaymentStatus.CONFIRMED,
+    });
+
+    const res = await service.createForLead(
+      'lead-auto',
+      { amount: 5000, method: PaymentMethod.CASH },
+      'staff-1',
+    );
+
+    expect(prismaMock.quotation.create).toHaveBeenCalledTimes(1);
+    expect(res.financialSummary).toEqual(
+      expect.objectContaining({
+        totalBilled: 15000,
+        totalPaid: 5000,
+        dueAmount: 10000,
+        paymentStatus: 'PARTIAL',
+      }),
+    );
   });
 
   it('voids a payment with audit trail and restores due balance', async () => {

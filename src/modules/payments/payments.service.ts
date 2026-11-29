@@ -56,6 +56,28 @@ export class PaymentsService {
     return `${prefix}${String(nextSeq).padStart(4, '0')}`;
   }
 
+  private async generateNextQuoteNumber(
+    tx: Prisma.TransactionClient,
+  ): Promise<string> {
+    const datePrefix = new Date().toISOString().slice(0, 7).replace('-', '');
+    const prefix = `Q-${datePrefix}-`;
+    const latest = await tx.quotation.findFirst({
+      where: { quoteNumber: { startsWith: prefix } },
+      orderBy: { quoteNumber: 'desc' },
+      select: { quoteNumber: true },
+    });
+
+    let nextSeq = 1;
+    if (latest?.quoteNumber) {
+      const tail = Number(latest.quoteNumber.slice(prefix.length));
+      if (Number.isFinite(tail) && tail >= 1) {
+        nextSeq = tail + 1;
+      }
+    }
+
+    return `${prefix}${String(nextSeq).padStart(4, '0')}`;
+  }
+
   async createForLead(
     leadId: string,
     dto: CreatePaymentDto,
@@ -69,7 +91,24 @@ export class PaymentsService {
     return this.prisma.$transaction(async (tx) => {
       const lead = await tx.lead.findUnique({
         where: { id: leadId },
-        select: { id: true, customerName: true, trackingCode: true },
+        select: {
+          id: true,
+          customerName: true,
+          trackingCode: true,
+          destination: true,
+          travelerCount: true,
+          budget: true,
+          metadata: true,
+          visaService: {
+            select: {
+              id: true,
+              title: true,
+              agencyServiceFee: true,
+              currency: true,
+              country: { select: { name: true } },
+            },
+          },
+        },
       });
 
       if (!lead) {
@@ -94,12 +133,6 @@ export class PaymentsService {
         ],
       });
 
-      if (approvedQuotes.length === 0) {
-        throw new ConflictException(
-          'Please approve a bill/quotation before recording customer payments',
-        );
-      }
-
       let targetQuote = approvedQuotes[0];
       if (dto.quotationId) {
         const matched = approvedQuotes.find((q) => q.id === dto.quotationId);
@@ -118,6 +151,112 @@ export class PaymentsService {
           );
         }
         targetQuote = matched;
+      }
+
+      // Auto-create & approve the underlying bill from the Lead's selected service/cost if none exists yet
+      if (!targetQuote) {
+        const paxCount = Math.max(1, lead.travelerCount ?? 1);
+        const catalogRate =
+          lead.visaService?.agencyServiceFee !== null &&
+          lead.visaService?.agencyServiceFee !== undefined
+            ? new Decimal(String(lead.visaService.agencyServiceFee))
+            : null;
+        const leadBudget =
+          lead.budget !== null && lead.budget !== undefined
+            ? new Decimal(String(lead.budget))
+            : null;
+        const explicitTotal =
+          dto.totalCost !== undefined && dto.totalCost > 0
+            ? new Decimal(dto.totalCost)
+            : null;
+
+        let autoTotalDec: Decimal | null = null;
+        if (catalogRate && catalogRate.greaterThan(0)) {
+          autoTotalDec = catalogRate.times(paxCount).toDecimalPlaces(2);
+        } else if (leadBudget && leadBudget.greaterThan(0)) {
+          autoTotalDec = leadBudget.toDecimalPlaces(2);
+        } else if (explicitTotal) {
+          autoTotalDec = explicitTotal.toDecimalPlaces(2);
+        }
+
+        if (!autoTotalDec || autoTotalDec.lessThanOrEqualTo(0)) {
+          throw new ConflictException(
+            'No total cost set on this file yet. Enter Total Cost before recording payment.',
+          );
+        }
+
+        const settings = await tx.agencySettings.findFirst();
+        const billCurrency =
+          lead.visaService?.currency || settings?.defaultCurrency || 'BDT';
+        const quoteNumber = await this.generateNextQuoteNumber(tx);
+
+        const rawMeta =
+          lead.metadata && typeof lead.metadata === 'object'
+            ? (lead.metadata as Record<string, unknown>)
+            : {};
+        const metaPkgTitle =
+          typeof rawMeta['packageTitle'] === 'string'
+            ? rawMeta['packageTitle']
+            : null;
+        const itemTitle = lead.visaService?.title
+          ? `${lead.visaService.title}${lead.visaService.country?.name ? ` (${lead.visaService.country.name})` : ''}`
+          : metaPkgTitle || `${lead.destination || 'Travel & Visa'} Service`;
+
+        const useCatalogPerUnit = Boolean(
+          catalogRate && catalogRate.greaterThan(0),
+        );
+        const itemQty = useCatalogPerUnit ? paxCount : 1;
+        const itemUnitPrice = useCatalogPerUnit
+          ? catalogRate!.toDecimalPlaces(2).toNumber()
+          : autoTotalDec.toNumber();
+
+        targetQuote = await tx.quotation.create({
+          data: {
+            leadId,
+            quoteNumber,
+            revision: 1,
+            status: QuotationStatus.APPROVED,
+            currency: billCurrency,
+            subtotal: autoTotalDec.toNumber(),
+            discount: 0,
+            taxAmount: 0,
+            grandTotal: autoTotalDec.toNumber(),
+            validUntil: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+            termsAndConditions:
+              settings?.quotationTerms ||
+              'Standard agency payment terms apply.',
+            createdById: recorderId,
+            approvedById: recorderId,
+            approvedAt: new Date(),
+            items: {
+              create: [
+                {
+                  title: itemTitle,
+                  quantity: itemQty,
+                  unitPrice: itemUnitPrice,
+                  totalPrice: autoTotalDec.toNumber(),
+                  currency: billCurrency,
+                  orderIndex: 0,
+                },
+              ],
+            },
+          },
+        });
+
+        await tx.auditLog.create({
+          data: {
+            actorId: recorderId,
+            action: 'QUOTATION_AUTO_APPROVED_ON_PAYMENT',
+            entityType: 'Quotation',
+            entityId: targetQuote.id,
+            metadata: {
+              leadId,
+              quoteNumber,
+              grandTotal: autoTotalDec.toNumber(),
+              currency: billCurrency,
+            },
+          },
+        });
       }
 
       const existingPayments = await tx.payment.findMany({
