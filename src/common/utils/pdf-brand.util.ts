@@ -29,8 +29,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 let cachedLogoBytes: Uint8Array | null | undefined;
 
 /**
- * Loads the agency logo bytes from frontend public/logo.png first (live brand
- * asset), falling back to backend assets/brand-logo.png for standalone hosts.
+ * Loads the agency PDF banner logo bytes from backend assets or sibling
+ * frontend public directory, caching the Buffer in memory.
  */
 export function loadBrandLogoBytes(): Uint8Array | null {
   if (cachedLogoBytes !== undefined) {
@@ -38,10 +38,12 @@ export function loadBrandLogoBytes(): Uint8Array | null {
   }
 
   const candidates = [
-    path.resolve(process.cwd(), '../dailyFly/public/logo.png'),
-    path.resolve(__dirname, '../../../../dailyFly/public/logo.png'),
+    path.resolve(process.cwd(), 'assets/pdf-brand-logo.jpg'),
+    path.resolve(__dirname, '../../../assets/pdf-brand-logo.jpg'),
     path.resolve(process.cwd(), 'assets/brand-logo.png'),
     path.resolve(__dirname, '../../../assets/brand-logo.png'),
+    path.resolve(process.cwd(), '../dailyFly/public/logo.png'),
+    path.resolve(__dirname, '../../../../dailyFly/public/logo.png'),
   ];
 
   for (const candidate of candidates) {
@@ -51,7 +53,7 @@ export function loadBrandLogoBytes(): Uint8Array | null {
         return cachedLogoBytes;
       }
     } catch {
-      // Try next fallback candidate
+      // Try next candidate
     }
   }
 
@@ -60,14 +62,28 @@ export function loadBrandLogoBytes(): Uint8Array | null {
 }
 
 /**
- * Embeds the PNG brand logo into the given PDFDocument when available.
+ * Embeds the PNG or JPEG brand logo into the PDFDocument based on image header bytes.
  */
 export async function embedBrandLogo(
   pdfDoc: PDFDocument,
 ): Promise<PDFImage | null> {
   const bytes = loadBrandLogoBytes();
-  if (!bytes) return null;
+  if (!bytes || bytes.length < 8) return null;
+
   try {
+    if (
+      bytes[0] === 0x89 &&
+      bytes[1] === 0x50 &&
+      bytes[2] === 0x4e &&
+      bytes[3] === 0x47
+    ) {
+      return await pdfDoc.embedPng(bytes);
+    }
+
+    if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+      return await pdfDoc.embedJpg(bytes);
+    }
+
     return await pdfDoc.embedPng(bytes);
   } catch {
     return null;
@@ -111,12 +127,21 @@ export function sanitizePdfText(
   return safe.trim();
 }
 
+function formatDisplayWebsite(rawWebsite?: string | null): string {
+  const trimmed = (rawWebsite || '').trim();
+  if (!trimmed) return 'daily-fly.com';
+  return (
+    trimmed.replace(/^https?:\/\//i, '').replace(/\/+$/, '') || 'daily-fly.com'
+  );
+}
+
 /**
  * Formats numbers cleanly with thousand separators and 2 decimal places.
+ * Pass empty string `''` for `currency` when currency is shown in a column header.
  */
 export function formatPdfMoney(
   value: string | number | null | undefined,
-  currency = 'BDT',
+  currency: string = 'BDT',
 ): string {
   const num = Number(value ?? 0);
   const safeNum = Number.isFinite(num) ? num : 0;
@@ -124,8 +149,9 @@ export function formatPdfMoney(
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(safeNum);
-  const cleanCurrency = sanitizePdfText(currency || 'BDT').toUpperCase();
-  return `${formatted} ${cleanCurrency}`;
+  if (!currency) return formatted;
+  const cleanCurrency = sanitizePdfText(currency).toUpperCase();
+  return cleanCurrency ? `${formatted} ${cleanCurrency}` : formatted;
 }
 
 /**
@@ -163,7 +189,6 @@ export function wrapPdfLines(
           lines.push(current);
           current = word;
         } else {
-          // Break single oversized token
           let chunk = '';
           for (const char of word) {
             if (font.widthOfTextAtSize(chunk + char, fontSize) <= maxWidth) {
@@ -254,16 +279,18 @@ export interface BrandedHeaderOptions {
   agencyAddress?: string | null;
   agencyPhone?: string | null;
   agencyEmail?: string | null;
+  agencyWebsite?: string | null;
   documentTitle: string;
   documentNumberLabel: string;
   documentNumberValue: string;
-  metaLines: Array<{ label: string; value: string }>;
+  metaSummaryText: string;
   statusBadge?: { label: string; tone: 'green' | 'gold' | 'rose' };
 }
 
 /**
- * Draws the cohesive Daily Fly branded letterhead (logo + agency identity on
- * the left, document badge & key metadata on the right) and returns the next Y.
+ * Draws the letterhead with the horizontal Daily Fly logo on the LEFT and
+ * Phone / Address / Email / daily-fly.com on the RIGHT, followed by a sleek
+ * Document Title & Reference Strip cleanly separating header from page body.
  */
 export function drawBrandedHeader(opts: BrandedHeaderOptions): number {
   const {
@@ -275,202 +302,95 @@ export function drawBrandedHeader(opts: BrandedHeaderOptions): number {
     agencyAddress,
     agencyPhone,
     agencyEmail,
+    agencyWebsite,
     documentTitle,
     documentNumberLabel,
     documentNumberValue,
-    metaLines,
+    metaSummaryText,
     statusBadge,
   } = opts;
 
   drawTopAccentBar(page);
 
-  const topY = A4_HEIGHT - 26;
-  let textStartX = PDF_MARGIN_X;
+  const topY = A4_HEIGHT - 24;
 
-  // Left: Brand Logo + Agency Identity
-  let logoBottomY = topY;
+  // 1. LEFT SIDE: Horizontal Brand Logo (with fallback text mark if missing)
+  let leftBottomY = topY - 40;
+  let logoEndX = PDF_MARGIN_X + 200;
   if (logo) {
-    const dims = logo.scaleToFit(74, 70);
+    const dims = logo.scaleToFit(215, 76);
+    const logoY = topY - dims.height;
     page.drawImage(logo, {
       x: PDF_MARGIN_X,
-      y: topY - dims.height + 4,
+      y: logoY,
       width: dims.width,
       height: dims.height,
     });
-    logoBottomY = topY - dims.height + 4;
-    textStartX = PDF_MARGIN_X + dims.width + 12;
-  }
-
-  const leftMaxWidth = 342 - textStartX;
-  let leftY = topY - 12;
-
-  const nameLines = wrapPdfLines(
-    agencyName || 'Daily Fly Travel & Tours',
-    fontBold,
-    13.5,
-    Math.max(120, leftMaxWidth),
-    2,
-  );
-  for (const line of nameLines) {
-    page.drawText(line, {
-      x: textStartX,
-      y: leftY,
-      size: 13.5,
+    leftBottomY = logoY;
+    logoEndX = PDF_MARGIN_X + dims.width;
+  } else {
+    page.drawText(
+      sanitizePdfText(agencyName || 'Daily Fly Travel & Tours', fontBold),
+      {
+        x: PDF_MARGIN_X,
+        y: topY - 24,
+        size: 16,
+        font: fontBold,
+        color: BRAND_COLORS.forestGreen,
+      },
+    );
+    page.drawText('Explore the world with us', {
+      x: PDF_MARGIN_X,
+      y: topY - 40,
+      size: 9,
       font: fontBold,
-      color: BRAND_COLORS.forestGreen,
+      color: BRAND_COLORS.goldDark,
     });
-    leftY -= 15.5;
+    leftBottomY = topY - 46;
   }
 
-  page.drawText('Explore the world with us', {
-    x: textStartX,
-    y: leftY + 1,
-    size: 8.5,
-    font: fontBold,
-    color: BRAND_COLORS.goldDark,
-  });
-  leftY -= 12.5;
+  // 2. RIGHT SIDE: Phone, Email, Web (daily-fly.com), then 1-line Address
+  const rightMaxWidth = Math.max(220, PDF_RIGHT_X - logoEndX - 14);
+  let rightY = topY - 14;
 
-  if (agencyAddress) {
-    const addrLines = wrapPdfLines(
-      agencyAddress,
-      fontRegular,
-      8.2,
-      Math.max(120, leftMaxWidth),
-      2,
-    );
-    for (const line of addrLines) {
-      page.drawText(line, {
-        x: textStartX,
-        y: leftY,
-        size: 8.2,
-        font: fontRegular,
-        color: BRAND_COLORS.textMuted,
-      });
-      leftY -= 11;
+  const rightLines: string[] = [];
+  if (agencyPhone?.trim()) {
+    rightLines.push(agencyPhone.trim());
+  }
+  if (agencyEmail?.trim()) {
+    rightLines.push(agencyEmail.trim());
+  }
+  rightLines.push(formatDisplayWebsite(agencyWebsite));
+  if (agencyAddress?.trim()) {
+    rightLines.push(agencyAddress.trim());
+  }
+
+  for (const rawLine of rightLines) {
+    const cleanLine = sanitizePdfText(rawLine, fontRegular);
+    let lineSize = 8.6;
+    while (
+      lineSize > 6.8 &&
+      fontRegular.widthOfTextAtSize(cleanLine, lineSize) > rightMaxWidth
+    ) {
+      lineSize -= 0.3;
     }
-  }
 
-  const contactLine = [agencyPhone, agencyEmail].filter(Boolean).join('  •  ');
-  if (contactLine) {
-    const contactWrapped = wrapPdfLines(
-      contactLine,
-      fontRegular,
-      8.2,
-      Math.max(120, leftMaxWidth),
-      2,
-    );
-    for (const line of contactWrapped) {
-      page.drawText(line, {
-        x: textStartX,
-        y: leftY,
-        size: 8.2,
-        font: fontRegular,
-        color: BRAND_COLORS.textMuted,
-      });
-      leftY -= 11;
-    }
-  }
+    const singleLine =
+      wrapPdfLines(cleanLine, fontRegular, lineSize, rightMaxWidth, 1)[0] || '';
 
-  // Right: Document Badge & Metadata
-  const badgeWidth = 192;
-  const badgeHeight = 25;
-  const badgeX = PDF_RIGHT_X - badgeWidth;
-  const badgeY = topY - badgeHeight + 2;
-
-  page.drawRectangle({
-    x: badgeX,
-    y: badgeY,
-    width: badgeWidth,
-    height: badgeHeight,
-    color: BRAND_COLORS.deepGreen,
-  });
-  page.drawRectangle({
-    x: badgeX,
-    y: badgeY,
-    width: 4,
-    height: badgeHeight,
-    color: BRAND_COLORS.gold,
-  });
-
-  drawRightAlignedText(page, documentTitle.toUpperCase(), {
-    rightX: PDF_RIGHT_X - 10,
-    y: badgeY + 8,
-    size: 10.5,
-    font: fontBold,
-    color: BRAND_COLORS.white,
-  });
-
-  let rightY = badgeY - 14;
-  page.drawText(sanitizePdfText(documentNumberLabel, fontRegular), {
-    x: badgeX,
-    y: rightY,
-    size: 8.8,
-    font: fontRegular,
-    color: BRAND_COLORS.textMuted,
-  });
-  drawRightAlignedText(page, documentNumberValue, {
-    rightX: PDF_RIGHT_X,
-    y: rightY,
-    size: 9.5,
-    font: fontBold,
-    color: BRAND_COLORS.forestGreen,
-  });
-  rightY -= 13;
-
-  for (const item of metaLines) {
-    page.drawText(sanitizePdfText(item.label, fontRegular), {
-      x: badgeX,
-      y: rightY,
-      size: 8.3,
-      font: fontRegular,
-      color: BRAND_COLORS.textMuted,
-    });
-    drawRightAlignedText(page, item.value, {
+    drawRightAlignedText(page, singleLine, {
       rightX: PDF_RIGHT_X,
       y: rightY,
-      size: 8.3,
-      font: fontBold,
+      size: lineSize,
+      font: fontRegular,
       color: BRAND_COLORS.textDark,
     });
-    rightY -= 12.5;
+
+    rightY -= 13.5;
   }
 
-  if (statusBadge) {
-    const pillText = sanitizePdfText(statusBadge.label.toUpperCase(), fontBold);
-    const pillWidth = fontBold.widthOfTextAtSize(pillText, 7.8) + 16;
-    const pillBg =
-      statusBadge.tone === 'green'
-        ? BRAND_COLORS.softGreen
-        : statusBadge.tone === 'rose'
-          ? BRAND_COLORS.softRose
-          : BRAND_COLORS.softGold;
-    const pillColor =
-      statusBadge.tone === 'green'
-        ? BRAND_COLORS.forestGreen
-        : statusBadge.tone === 'rose'
-          ? BRAND_COLORS.crimson
-          : BRAND_COLORS.goldDark;
-
-    const pillY = rightY - 4;
-    page.drawRectangle({
-      x: PDF_RIGHT_X - pillWidth,
-      y: pillY,
-      width: pillWidth,
-      height: 15,
-      color: pillBg,
-    });
-    drawRightAlignedText(page, pillText, {
-      rightX: PDF_RIGHT_X - 8,
-      y: pillY + 4.5,
-      size: 7.8,
-      font: fontBold,
-      color: pillColor,
-    });
-    rightY = pillY - 6;
-  }
-
-  const dividerY = Math.min(logoBottomY, leftY, rightY) - 10;
+  // 3. Letterhead Divider Rule
+  const dividerY = Math.min(leftBottomY, rightY) - 10;
   page.drawLine({
     start: { x: PDF_MARGIN_X, y: dividerY },
     end: { x: PDF_RIGHT_X, y: dividerY },
@@ -479,12 +399,91 @@ export function drawBrandedHeader(opts: BrandedHeaderOptions): number {
   });
   page.drawLine({
     start: { x: PDF_MARGIN_X, y: dividerY - 2 },
-    end: { x: PDF_MARGIN_X + 120, y: dividerY - 2 },
-    thickness: 2,
+    end: { x: PDF_MARGIN_X + 210, y: dividerY - 2 },
+    thickness: 2.2,
     color: BRAND_COLORS.gold,
   });
 
-  return dividerY - 20;
+  // 4. Clean Document Title & Reference Strip below Letterhead
+  const bandHeight = 46;
+  const bandTopY = dividerY - 12;
+  const bandBottomY = bandTopY - bandHeight;
+
+  page.drawRectangle({
+    x: PDF_MARGIN_X,
+    y: bandBottomY,
+    width: PDF_CONTENT_WIDTH,
+    height: bandHeight,
+    color: BRAND_COLORS.softGreen,
+    borderColor: BRAND_COLORS.borderLight,
+    borderWidth: 0.6,
+  });
+  page.drawRectangle({
+    x: PDF_MARGIN_X,
+    y: bandBottomY,
+    width: 4.5,
+    height: bandHeight,
+    color: BRAND_COLORS.forestGreen,
+  });
+
+  // Left inside band: Document Title + Invoice/Quote Number
+  page.drawText(sanitizePdfText(documentTitle.toUpperCase(), fontBold), {
+    x: PDF_MARGIN_X + 16,
+    y: bandTopY - 19,
+    size: 14.5,
+    font: fontBold,
+    color: BRAND_COLORS.forestGreen,
+  });
+  page.drawText(
+    sanitizePdfText(`${documentNumberLabel} ${documentNumberValue}`, fontBold),
+    {
+      x: PDF_MARGIN_X + 16,
+      y: bandBottomY + 10,
+      size: 9.2,
+      font: fontBold,
+      color: BRAND_COLORS.goldDark,
+    },
+  );
+
+  // Right inside band: Status Badge + Date Summary
+  if (statusBadge) {
+    const pillText = sanitizePdfText(statusBadge.label.toUpperCase(), fontBold);
+    const pillTextWidth = fontBold.widthOfTextAtSize(pillText, 8);
+    const pillWidth = pillTextWidth + 18;
+    const pillX = PDF_RIGHT_X - pillWidth - 12;
+    const pillBg =
+      statusBadge.tone === 'green'
+        ? BRAND_COLORS.forestGreen
+        : statusBadge.tone === 'rose'
+          ? BRAND_COLORS.crimson
+          : BRAND_COLORS.gold;
+    const pillY = bandTopY - 22;
+
+    page.drawRectangle({
+      x: pillX,
+      y: pillY,
+      width: pillWidth,
+      height: 16,
+      color: pillBg,
+    });
+    page.drawText(pillText, {
+      x: pillX + (pillWidth - pillTextWidth) / 2,
+      y: pillY + 5,
+      size: 8,
+      font: fontBold,
+      color: BRAND_COLORS.white,
+    });
+  }
+
+  drawRightAlignedText(page, metaSummaryText, {
+    rightX: PDF_RIGHT_X - 12,
+    y: bandBottomY + 10,
+    size: 8.5,
+    font: fontRegular,
+    color: BRAND_COLORS.textDark,
+  });
+
+  return bandBottomY - 18;
 }
 
 /**
@@ -496,6 +495,7 @@ export function drawBrandedFooter(
   fontBold: PDFFont,
   opts: {
     agencyName: string;
+    agencyWebsite?: string | null;
     subtitle: string;
     pageNumber: number;
     totalPages: number;
@@ -508,7 +508,8 @@ export function drawBrandedFooter(
     color: BRAND_COLORS.borderLight,
   });
 
-  const leftText = `${sanitizePdfText(opts.agencyName, fontBold)}  •  ${sanitizePdfText(opts.subtitle, fontRegular)}`;
+  const site = formatDisplayWebsite(opts.agencyWebsite);
+  const leftText = `${sanitizePdfText(opts.agencyName, fontBold)}  •  ${site}  •  ${sanitizePdfText(opts.subtitle, fontRegular)}`;
   page.drawText(leftText, {
     x: PDF_MARGIN_X,
     y: 26,

@@ -47,6 +47,7 @@ export interface PdfQuotationData {
   agencyAddress?: string | null;
   agencyPhone?: string | null;
   agencyEmail?: string | null;
+  agencyWebsite?: string | null;
   approvedByName?: string | null;
   approvedAt?: Date | null;
   items: Array<{
@@ -108,13 +109,11 @@ export class QuotationPdfService {
       agencyAddress: data.agencyAddress,
       agencyPhone: data.agencyPhone,
       agencyEmail: data.agencyEmail,
+      agencyWebsite: data.agencyWebsite,
       documentTitle: hasPayments ? 'BILLING STATEMENT' : 'OFFICIAL QUOTATION',
       documentNumberLabel: 'Statement #:',
       documentNumberValue: `${data.quoteNumber} (Rev ${data.revision})`,
-      metaLines: [
-        { label: 'Issue Date:', value: issueDateStr },
-        { label: 'Valid Until:', value: validUntilStr },
-      ],
+      metaSummaryText: `Issued: ${issueDateStr}  •  Valid Until: ${validUntilStr}`,
       statusBadge,
     });
 
@@ -595,6 +594,7 @@ export class QuotationPdfService {
     pages.forEach((pg, idx) => {
       drawBrandedFooter(pg, fontRegular, fontBold, {
         agencyName: data.agencyName,
+        agencyWebsite: data.agencyWebsite,
         subtitle: 'Official Agency Quotation & Billing Statement',
         pageNumber: idx + 1,
         totalPages: pages.length,

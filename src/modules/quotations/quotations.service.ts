@@ -482,9 +482,12 @@ export class QuotationsService {
       customerEmail: quote.lead.customerEmail,
       destination: quote.lead.destination,
       agencyName: settings?.agencyName || 'Daily Fly Travel & Tours',
-      agencyAddress: settings?.address,
-      agencyPhone: settings?.phone,
-      agencyEmail: settings?.email,
+      agencyAddress:
+        settings?.address ||
+        'Feni Center, 5th floor, Lift (4), Post Office Road, Feni, Bangladesh, 3900',
+      agencyPhone: settings?.phone || '01355-289399',
+      agencyEmail: settings?.email || 'dailyflytraveltours@gmail.com',
+      agencyWebsite: settings?.website || 'daily-fly.com',
       approvedByName: quote.approvedBy?.name || 'Authorized Agency Officer',
       approvedAt: quote.approvedAt,
       items: quote.items.map((it) => ({

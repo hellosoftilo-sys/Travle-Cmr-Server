@@ -9,15 +9,18 @@ import { PaymentReceiptPdfService } from '../../modules/payments/payment-receipt
 import { QuotationPdfService } from '../../modules/quotations/quotation-pdf.service.js';
 
 describe('Branded PDF Generators & Helpers', () => {
-  it('loads the agency PNG logo bytes cleanly', () => {
+  it('loads the agency PDF logo bytes cleanly (JPEG or PNG)', () => {
     const bytes = loadBrandLogoBytes();
     expect(bytes).not.toBeNull();
     expect(bytes!.length).toBeGreaterThan(1000);
-    // PNG magic header: 89 50 4E 47
-    expect(bytes![0]).toBe(0x89);
-    expect(bytes![1]).toBe(0x50);
-    expect(bytes![2]).toBe(0x4e);
-    expect(bytes![3]).toBe(0x47);
+    const isPng =
+      bytes![0] === 0x89 &&
+      bytes![1] === 0x50 &&
+      bytes![2] === 0x4e &&
+      bytes![3] === 0x47;
+    const isJpg =
+      bytes![0] === 0xff && bytes![1] === 0xd8 && bytes![2] === 0xff;
+    expect(isPng || isJpg).toBe(true);
   });
 
   it('sanitizes unsupported Unicode symbols and formats currency safely', () => {
@@ -52,6 +55,7 @@ describe('Branded PDF Generators & Helpers', () => {
         'Feni Center, 5th floor, Lift (4), Post Office Road, Feni, Bangladesh, 3900',
       agencyPhone: '01355-289399',
       agencyEmail: 'dailyflytraveltours@gmail.com',
+      agencyWebsite: 'daily-fly.com',
     });
 
     const header = Buffer.from(bytes.slice(0, 5)).toString('ascii');
@@ -95,6 +99,7 @@ describe('Branded PDF Generators & Helpers', () => {
         'Feni Center, 5th floor, Lift (4), Post Office Road, Feni, Bangladesh',
       agencyPhone: '01355-289399',
       agencyEmail: 'dailyflytraveltours@gmail.com',
+      agencyWebsite: 'daily-fly.com',
       approvedByName: 'Agency Admin',
       approvedAt: new Date('2026-12-01T09:30:00Z'),
       items: [

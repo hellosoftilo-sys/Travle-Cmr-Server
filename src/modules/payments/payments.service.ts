@@ -806,9 +806,12 @@ export class PaymentsService {
       destination: payment.lead.destination,
       recordedByName: payment.recordedBy?.name,
       agencyName: settings?.agencyName || 'Daily Fly Travel & Tours',
-      agencyAddress: settings?.address,
-      agencyPhone: settings?.phone,
-      agencyEmail: settings?.email,
+      agencyAddress:
+        settings?.address ||
+        'Feni Center, 5th floor, Lift (4), Post Office Road, Feni, Bangladesh, 3900',
+      agencyPhone: settings?.phone || '01355-289399',
+      agencyEmail: settings?.email || 'dailyflytraveltours@gmail.com',
+      agencyWebsite: settings?.website || 'daily-fly.com',
     });
 
     return {

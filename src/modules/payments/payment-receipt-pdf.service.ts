@@ -38,6 +38,7 @@ export interface PdfPaymentReceiptData {
   agencyAddress?: string | null;
   agencyPhone?: string | null;
   agencyEmail?: string | null;
+  agencyWebsite?: string | null;
 }
 
 @Injectable()
@@ -70,16 +71,11 @@ export class PaymentReceiptPdfService {
       agencyAddress: data.agencyAddress,
       agencyPhone: data.agencyPhone,
       agencyEmail: data.agencyEmail,
+      agencyWebsite: data.agencyWebsite,
       documentTitle: 'INVOICE & RECEIPT',
       documentNumberLabel: 'Invoice #:',
       documentNumberValue: data.receiptNumber,
-      metaLines: [
-        { label: 'Payment Date:', value: paidDateStr },
-        {
-          label: 'Bill Ref:',
-          value: `${data.quoteNumber} (Rev ${data.revision})`,
-        },
-      ],
+      metaSummaryText: `Date: ${paidDateStr}  •  Bill Ref: ${data.quoteNumber} (Rev ${data.revision})`,
       statusBadge: settlementBadge,
     });
 
@@ -271,17 +267,20 @@ export class PaymentReceiptPdfService {
       color: BRAND_COLORS.forestGreen,
     });
 
-    const confirmBadgeWidth = 104;
+    const confirmLabel = 'CONFIRMED';
+    const confirmLabelWidth = fontBold.widthOfTextAtSize(confirmLabel, 8.2);
+    const confirmBadgeWidth = confirmLabelWidth + 28;
+    const confirmBadgeX = PDF_RIGHT_X - confirmBadgeWidth - 14;
     page.drawRectangle({
-      x: PDF_RIGHT_X - confirmBadgeWidth - 14,
+      x: confirmBadgeX,
       y: y - 34,
       width: confirmBadgeWidth,
       height: 19,
       color: BRAND_COLORS.forestGreen,
     });
-    drawRightAlignedText(page, 'CONFIRMED', {
-      rightX: PDF_RIGHT_X - 38,
-      y: y - 28,
+    page.drawText(confirmLabel, {
+      x: confirmBadgeX + (confirmBadgeWidth - confirmLabelWidth) / 2,
+      y: y - 27.5,
       size: 8.2,
       font: fontBold,
       color: BRAND_COLORS.white,
@@ -442,6 +441,7 @@ export class PaymentReceiptPdfService {
 
     drawBrandedFooter(page, fontRegular, fontBold, {
       agencyName: data.agencyName,
+      agencyWebsite: data.agencyWebsite,
       subtitle: 'Official Payment Invoice & Receipt',
       pageNumber: 1,
       totalPages: 1,
