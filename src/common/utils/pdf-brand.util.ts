@@ -312,13 +312,14 @@ export function drawBrandedHeader(opts: BrandedHeaderOptions): number {
 
   drawTopAccentBar(page);
 
-  const topY = A4_HEIGHT - 24;
+  const topY = A4_HEIGHT - 14;
 
-  // 1. LEFT SIDE: Horizontal Brand Logo (with fallback text mark if missing)
-  let leftBottomY = topY - 40;
+  // 1. LEFT SIDE: Horizontal Brand Logo (centered vertically with contact block)
+  let logoCenterY = topY - 34;
+  let visibleBottomY = topY - 58;
   let logoEndX = PDF_MARGIN_X + 200;
   if (logo) {
-    const dims = logo.scaleToFit(215, 76);
+    const dims = logo.scaleToFit(215, 74);
     const logoY = topY - dims.height;
     page.drawImage(logo, {
       x: PDF_MARGIN_X,
@@ -326,14 +327,16 @@ export function drawBrandedHeader(opts: BrandedHeaderOptions): number {
       width: dims.width,
       height: dims.height,
     });
-    leftBottomY = logoY;
+    logoCenterY = logoY + dims.height / 2;
+    // Banner JPG includes outer white padding (~16pt); align divider closely beneath visible artwork
+    visibleBottomY = logoY + Math.min(14, dims.height * 0.2);
     logoEndX = PDF_MARGIN_X + dims.width;
   } else {
     page.drawText(
       sanitizePdfText(agencyName || 'Daily Fly Travel & Tours', fontBold),
       {
         x: PDF_MARGIN_X,
-        y: topY - 24,
+        y: topY - 26,
         size: 16,
         font: fontBold,
         color: BRAND_COLORS.forestGreen,
@@ -341,33 +344,38 @@ export function drawBrandedHeader(opts: BrandedHeaderOptions): number {
     );
     page.drawText('Explore the world with us', {
       x: PDF_MARGIN_X,
-      y: topY - 40,
+      y: topY - 42,
       size: 9,
       font: fontBold,
       color: BRAND_COLORS.goldDark,
     });
-    leftBottomY = topY - 46;
+    logoCenterY = topY - 32;
+    visibleBottomY = topY - 48;
   }
 
-  // 2. RIGHT SIDE: Phone, Email, Web (daily-fly.com), then 1-line Address
+  // 2. RIGHT SIDE: Phone, Website (www.daily-fly.com), Email, then 1-line Address
   const rightMaxWidth = Math.max(220, PDF_RIGHT_X - logoEndX - 14);
-  let rightY = topY - 14;
-
   const rightLines: string[] = [];
   if (agencyPhone?.trim()) {
     rightLines.push(agencyPhone.trim());
   }
+  rightLines.push(formatDisplayWebsite(agencyWebsite));
   if (agencyEmail?.trim()) {
     rightLines.push(agencyEmail.trim());
   }
-  rightLines.push(formatDisplayWebsite(agencyWebsite));
   if (agencyAddress?.trim()) {
     rightLines.push(agencyAddress.trim());
   }
 
+  const lineStep = 12;
+  const blockSpan = (rightLines.length - 1) * lineStep;
+  // Vertically center the 4-line text stack cleanly against the logo's center axis
+  let rightY = logoCenterY + blockSpan / 2 - 2.5;
+  let lastRightLineY = rightY;
+
   for (const rawLine of rightLines) {
     const cleanLine = sanitizePdfText(rawLine, fontRegular);
-    let lineSize = 8.6;
+    let lineSize = 8.5;
     while (
       lineSize > 6.8 &&
       fontRegular.widthOfTextAtSize(cleanLine, lineSize) > rightMaxWidth
@@ -386,11 +394,12 @@ export function drawBrandedHeader(opts: BrandedHeaderOptions): number {
       color: BRAND_COLORS.textDark,
     });
 
-    rightY -= 13.5;
+    lastRightLineY = rightY;
+    rightY -= lineStep;
   }
 
-  // 3. Letterhead Divider Rule
-  const dividerY = Math.min(leftBottomY, rightY) - 10;
+  // 3. Letterhead Divider Rule (tightly spaced beneath both sides)
+  const dividerY = Math.min(visibleBottomY, lastRightLineY) - 10;
   page.drawLine({
     start: { x: PDF_MARGIN_X, y: dividerY },
     end: { x: PDF_RIGHT_X, y: dividerY },

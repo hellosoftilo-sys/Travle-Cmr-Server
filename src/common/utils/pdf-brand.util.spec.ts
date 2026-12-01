@@ -99,7 +99,7 @@ describe('Branded PDF Generators & Helpers', () => {
         'Feni Center, 5th floor, Lift (4), Post Office Road, Feni, Bangladesh',
       agencyPhone: '01355-289399',
       agencyEmail: 'dailyflytraveltours@gmail.com',
-      agencyWebsite: 'daily-fly.com',
+      agencyWebsite: 'www.daily-fly.com',
       approvedByName: 'Agency Admin',
       approvedAt: new Date('2026-12-01T09:30:00Z'),
       items: [
