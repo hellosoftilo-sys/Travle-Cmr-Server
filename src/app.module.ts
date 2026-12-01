@@ -17,6 +17,7 @@ import { CountriesModule } from './modules/countries/countries.module.js';
 import { VisaServicesModule } from './modules/visa-services/visa-services.module.js';
 import { VisaInquiriesModule } from './modules/visa-inquiries/visa-inquiries.module.js';
 import { PaymentsModule } from './modules/payments/payments.module.js';
+import { MediaModule } from './modules/media/media.module.js';
 import { appConfig } from './config/env.config.js';
 import { validate } from './config/env.validation.js';
 
@@ -42,6 +43,7 @@ import { validate } from './config/env.validation.js';
     VisaServicesModule,
     VisaInquiriesModule,
     PaymentsModule,
+    MediaModule,
   ],
   controllers: [AppController],
   providers: [AppService],

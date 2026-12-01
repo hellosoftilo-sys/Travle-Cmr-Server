@@ -1,5 +1,11 @@
 import { plainToInstance } from 'class-transformer';
-import { IsEnum, IsNumber, IsOptional, IsString, validateSync } from 'class-validator';
+import {
+  IsEnum,
+  IsNumber,
+  IsOptional,
+  IsString,
+  validateSync,
+} from 'class-validator';
 
 export enum Environment {
   Development = 'development',
@@ -46,6 +52,42 @@ export class EnvironmentVariables {
   @IsString()
   @IsOptional()
   OPENAI_MODEL: string = 'gpt-4o-mini';
+
+  @IsString()
+  @IsOptional()
+  CLOUDINARY_CLOUD_NAME?: string;
+
+  @IsString()
+  @IsOptional()
+  CLOUDINARY_API_KEY?: string;
+
+  @IsString()
+  @IsOptional()
+  CLOUDINARY_API_SECRET?: string;
+
+  @IsString()
+  @IsOptional()
+  CLOUDINARY_UPLOAD_PRESET?: string;
+
+  @IsString()
+  @IsOptional()
+  CLOUDINARY_FOLDER_PREFIX: string = 'softilo/dailyFly';
+
+  @IsString()
+  @IsOptional()
+  PORTFOLIO_ALLOWED_IMAGE_FORMATS: string = 'jpg,jpeg,png,webp,avif,heic';
+
+  @IsString()
+  @IsOptional()
+  PORTFOLIO_ALLOWED_VIDEO_FORMATS?: string;
+
+  @IsNumber()
+  @IsOptional()
+  PORTFOLIO_MAX_IMAGE_BYTES: number = 15728640;
+
+  @IsNumber()
+  @IsOptional()
+  PORTFOLIO_MAX_VIDEO_BYTES?: number;
 }
 
 export function validate(config: Record<string, unknown>) {
@@ -63,4 +105,3 @@ export function validate(config: Record<string, unknown>) {
 
   return validatedConfig;
 }
-

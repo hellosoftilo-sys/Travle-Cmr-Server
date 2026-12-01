@@ -260,6 +260,7 @@ export class VisaServicesService {
               isoCode: true,
               flagEmoji: true,
               flagUrl: true,
+              coverImageUrl: true,
               coverageStatus: true,
             },
           },

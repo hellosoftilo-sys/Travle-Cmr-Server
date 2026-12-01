@@ -83,7 +83,10 @@ export function configureApp(app: INestApplication): void {
       .addTag('AI', 'Grounded AI advisory assistant for draft responses')
       .addTag('Dashboard', 'Operational metrics and lead funnel analytics')
       .addTag('Audit', 'Audit trail for sensitive actions')
-      .addTag('Countries', 'Destination country management for Visa & Immigration')
+      .addTag(
+        'Countries',
+        'Destination country management for Visa & Immigration',
+      )
       .addTag(
         'Visa Services',
         'Visa & Immigration service offerings and requirements',
@@ -92,6 +95,7 @@ export function configureApp(app: INestApplication): void {
         'Visa Inquiries',
         'Public visa consultation inquiries linked to Lead CRM',
       )
+      .addTag('Media', 'Signed media upload parameters for admin assets')
       .addCookieAuth('access_token')
       .addBearerAuth()
       .build();

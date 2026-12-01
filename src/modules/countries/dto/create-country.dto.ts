@@ -5,9 +5,11 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { CountryCoverageStatus } from '../../../generated/prisma/client.js';
@@ -42,13 +44,29 @@ export class CreateCountryDto {
   flagEmoji?: string;
 
   @ApiPropertyOptional({ example: 'https://flagcdn.com/w80/my.png' })
+  @ValidateIf(
+    (_obj, value) => typeof value === 'string' && value.trim().length > 0,
+  )
   @IsString()
   @IsOptional()
+  @MaxLength(1000)
+  @Matches(/^(https?:\/\/|\/)/i, {
+    message: 'Flag URL must start with https://, http://, or /',
+  })
   flagUrl?: string;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({
+    example: 'https://res.cloudinary.com/demo/image/upload/country.jpg',
+  })
+  @ValidateIf(
+    (_obj, value) => typeof value === 'string' && value.trim().length > 0,
+  )
   @IsString()
   @IsOptional()
+  @MaxLength(1000)
+  @Matches(/^(https?:\/\/|\/)/i, {
+    message: 'Cover image URL must start with https://, http://, or /',
+  })
   coverImageUrl?: string;
 
   @ApiProperty({
@@ -98,4 +116,3 @@ export class CreateCountryDto {
   @MaxLength(320)
   seoDescription?: string;
 }
-

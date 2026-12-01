@@ -100,10 +100,13 @@ describe('PaymentsService', () => {
       'staff-1',
     );
 
+    const now = new Date();
+    const expectedYm = `${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+
     expect(prismaMock.payment.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          receiptNumber: 'PAY-202611-0002',
+          receiptNumber: `PAY-${expectedYm}-0002`,
           amount: 45000,
           method: PaymentMethod.BKASH,
           status: PaymentStatus.CONFIRMED,
