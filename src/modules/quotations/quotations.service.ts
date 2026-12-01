@@ -481,7 +481,7 @@ export class QuotationsService {
       customerPhone: quote.lead.customerPhone,
       customerEmail: quote.lead.customerEmail,
       destination: quote.lead.destination,
-      agencyName: settings?.agencyName || 'TravelPilot Agency',
+      agencyName: settings?.agencyName || 'Daily Fly Travel & Tours',
       agencyAddress: settings?.address,
       agencyPhone: settings?.phone,
       agencyEmail: settings?.email,

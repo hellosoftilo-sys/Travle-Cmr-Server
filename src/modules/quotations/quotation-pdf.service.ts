@@ -1,5 +1,20 @@
 import { Injectable } from '@nestjs/common';
-import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
+import { PDFDocument, PDFPage, StandardFonts } from 'pdf-lib';
+import {
+  A4_HEIGHT,
+  A4_WIDTH,
+  BRAND_COLORS,
+  drawBrandedFooter,
+  drawBrandedHeader,
+  drawRightAlignedText,
+  drawTopAccentBar,
+  embedBrandLogo,
+  formatPdfMoney,
+  PDF_CONTENT_WIDTH,
+  PDF_MARGIN_X,
+  PDF_RIGHT_X,
+  wrapPdfLines,
+} from '../../common/utils/pdf-brand.util.js';
 
 export interface PdfQuotationData {
   quoteNumber: string;
@@ -47,450 +62,544 @@ export interface PdfQuotationData {
 export class QuotationPdfService {
   async generatePdf(data: PdfQuotationData): Promise<Uint8Array> {
     const pdfDoc = await PDFDocument.create();
-    const page = pdfDoc.addPage([595.28, 841.89]); // A4 in points
-    const { width, height } = page.getSize();
+    const pages: PDFPage[] = [];
+
+    const addBrandedPage = (): { page: PDFPage; startY: number } => {
+      const nextPage = pdfDoc.addPage([A4_WIDTH, A4_HEIGHT]);
+      pages.push(nextPage);
+      if (pages.length > 1) {
+        drawTopAccentBar(nextPage);
+        return { page: nextPage, startY: A4_HEIGHT - 36 };
+      }
+      return { page: nextPage, startY: A4_HEIGHT - 26 };
+    };
+
+    const { page: firstPage } = addBrandedPage();
 
     const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
     const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
-
-    const primaryColor = rgb(0.1, 0.35, 0.6); // Deep Navy
-    const textColor = rgb(0.15, 0.15, 0.15);
-    const mutedColor = rgb(0.45, 0.45, 0.45);
-    const lightBg = rgb(0.95, 0.96, 0.98);
-
-    let y = height - 50;
-
-    // 1. Header: Agency Branding
-    page.drawText(data.agencyName, {
-      x: 50,
-      y,
-      size: 20,
-      font: fontBold,
-      color: primaryColor,
-    });
-
-    page.drawText('OFFICIAL QUOTATION', {
-      x: width - 200,
-      y,
-      size: 16,
-      font: fontBold,
-      color: primaryColor,
-    });
-
-    y -= 18;
-    if (data.agencyAddress) {
-      page.drawText(data.agencyAddress, {
-        x: 50,
-        y,
-        size: 9,
-        font: fontRegular,
-        color: mutedColor,
-      });
-    }
-
-    page.drawText(`Quote #: ${data.quoteNumber} (Rev ${data.revision})`, {
-      x: width - 200,
-      y,
-      size: 10,
-      font: fontBold,
-      color: textColor,
-    });
-
-    y -= 14;
-    const contactText = [data.agencyPhone, data.agencyEmail]
-      .filter(Boolean)
-      .join(' | ');
-    if (contactText) {
-      page.drawText(contactText, {
-        x: 50,
-        y,
-        size: 9,
-        font: fontRegular,
-        color: mutedColor,
-      });
-    }
+    const logo = await embedBrandLogo(pdfDoc);
 
     const issueDateStr = new Date(data.createdAt).toISOString().split('T')[0];
-    page.drawText(`Date: ${issueDateStr}`, {
-      x: width - 200,
-      y,
-      size: 9,
-      font: fontRegular,
-      color: mutedColor,
-    });
-
-    y -= 14;
     const validUntilStr = new Date(data.validUntil).toISOString().split('T')[0];
-    page.drawText(`Valid Until: ${validUntilStr}`, {
-      x: width - 200,
-      y,
-      size: 9,
-      font: fontRegular,
-      color: mutedColor,
+
+    const hasPayments = (data.payments?.length ?? 0) > 0;
+    const dueNum =
+      data.dueAmount !== undefined
+        ? Math.max(0, Number(data.dueAmount))
+        : undefined;
+
+    const statusBadge =
+      dueNum !== undefined && dueNum <= 0
+        ? { label: 'PAID IN FULL', tone: 'green' as const }
+        : data.paymentStatus === 'PARTIAL'
+          ? { label: 'PARTIAL PAID', tone: 'gold' as const }
+          : data.status === 'APPROVED'
+            ? { label: 'APPROVED BILL', tone: 'green' as const }
+            : { label: data.status, tone: 'gold' as const };
+
+    let activePage = firstPage;
+    let y = drawBrandedHeader({
+      page: activePage,
+      fontRegular,
+      fontBold,
+      logo,
+      agencyName: data.agencyName,
+      agencyAddress: data.agencyAddress,
+      agencyPhone: data.agencyPhone,
+      agencyEmail: data.agencyEmail,
+      documentTitle: hasPayments ? 'BILLING STATEMENT' : 'OFFICIAL QUOTATION',
+      documentNumberLabel: 'Statement #:',
+      documentNumberValue: `${data.quoteNumber} (Rev ${data.revision})`,
+      metaLines: [
+        { label: 'Issue Date:', value: issueDateStr },
+        { label: 'Valid Until:', value: validUntilStr },
+      ],
+      statusBadge,
     });
 
-    // Divider Line
-    y -= 20;
-    page.drawLine({
-      start: { x: 50, y },
-      end: { x: width - 50, y },
-      thickness: 1,
-      color: rgb(0.85, 0.85, 0.85),
+    const ensureSpace = (neededHeight: number) => {
+      if (y - neededHeight < 65) {
+        const next = addBrandedPage();
+        activePage = next.page;
+        y = next.startY;
+      }
+    };
+
+    // 1. Two-Column Customer & Summary Card
+    const colGap = 14;
+    const colWidth = (PDF_CONTENT_WIDTH - colGap) / 2;
+    const infoHeight = 90;
+    const infoBottomY = y - infoHeight;
+
+    activePage.drawRectangle({
+      x: PDF_MARGIN_X,
+      y: infoBottomY,
+      width: colWidth,
+      height: infoHeight,
+      color: BRAND_COLORS.softSurface,
+      borderColor: BRAND_COLORS.borderLight,
+      borderWidth: 0.7,
     });
 
-    // 2. Customer & Trip Details Box
-    y -= 25;
-    page.drawText('PREPARED FOR:', {
-      x: 50,
-      y,
-      size: 10,
+    let leftInfoY = y - 15;
+    activePage.drawText('PREPARED FOR', {
+      x: PDF_MARGIN_X + 12,
+      y: leftInfoY,
+      size: 8,
       font: fontBold,
-      color: primaryColor,
+      color: BRAND_COLORS.goldDark,
     });
+    leftInfoY -= 15;
 
-    y -= 16;
-    page.drawText(data.customerName, {
-      x: 50,
-      y,
-      size: 12,
+    const clientName = wrapPdfLines(
+      data.customerName,
+      fontBold,
+      11.5,
+      colWidth - 24,
+      1,
+    )[0];
+    activePage.drawText(clientName || 'Valued Client', {
+      x: PDF_MARGIN_X + 12,
+      y: leftInfoY,
+      size: 11.5,
       font: fontBold,
-      color: textColor,
+      color: BRAND_COLORS.textDark,
     });
+    leftInfoY -= 13;
 
-    y -= 14;
     const clientContact = [data.customerPhone, data.customerEmail]
       .filter(Boolean)
-      .join(' | ');
+      .join('  •  ');
     if (clientContact) {
-      page.drawText(clientContact, {
-        x: 50,
-        y,
-        size: 9,
-        font: fontRegular,
-        color: mutedColor,
-      });
+      const contactLines = wrapPdfLines(
+        clientContact,
+        fontRegular,
+        8.2,
+        colWidth - 24,
+        2,
+      );
+      for (const line of contactLines) {
+        activePage.drawText(line, {
+          x: PDF_MARGIN_X + 12,
+          y: leftInfoY,
+          size: 8.2,
+          font: fontRegular,
+          color: BRAND_COLORS.textMuted,
+        });
+        leftInfoY -= 10.5;
+      }
     }
 
     if (data.destination) {
-      y -= 14;
-      page.drawText(`Destination: ${data.destination}`, {
-        x: 50,
-        y,
-        size: 9,
-        font: fontRegular,
-        color: textColor,
-      });
+      const destLines = wrapPdfLines(
+        `Destination / Service: ${data.destination}`,
+        fontBold,
+        8.2,
+        colWidth - 24,
+        2,
+      );
+      for (const line of destLines) {
+        activePage.drawText(line, {
+          x: PDF_MARGIN_X + 12,
+          y: leftInfoY,
+          size: 8.2,
+          font: fontBold,
+          color: BRAND_COLORS.forestGreen,
+        });
+        leftInfoY -= 10.5;
+      }
     }
 
-    // 3. Itemized Table
-    y -= 30;
-    page.drawRectangle({
-      x: 50,
-      y: y - 5,
-      width: width - 100,
-      height: 22,
-      color: lightBg,
+    // Right Box: Authorization Summary
+    const rightInfoX = PDF_MARGIN_X + colWidth + colGap;
+    activePage.drawRectangle({
+      x: rightInfoX,
+      y: infoBottomY,
+      width: colWidth,
+      height: infoHeight,
+      color: BRAND_COLORS.softSurface,
+      borderColor: BRAND_COLORS.borderLight,
+      borderWidth: 0.7,
     });
 
-    page.drawText('ITEM DESCRIPTION', {
-      x: 60,
-      y: y + 2,
-      size: 9,
+    let rightInfoY = y - 15;
+    activePage.drawText('AUTHORIZATION & CURRENCY', {
+      x: rightInfoX + 12,
+      y: rightInfoY,
+      size: 8,
       font: fontBold,
-      color: primaryColor,
+      color: BRAND_COLORS.goldDark,
     });
-    page.drawText('QTY', {
-      x: 340,
-      y: y + 2,
-      size: 9,
-      font: fontBold,
-      color: primaryColor,
-    });
-    page.drawText(`UNIT (${data.currency})`, {
-      x: 390,
-      y: y + 2,
-      size: 9,
-      font: fontBold,
-      color: primaryColor,
-    });
-    page.drawText(`TOTAL (${data.currency})`, {
-      x: 470,
-      y: y + 2,
-      size: 9,
-      font: fontBold,
-      color: primaryColor,
-    });
+    rightInfoY -= 15;
 
-    y -= 22;
+    const approvedDateStr = data.approvedAt
+      ? new Date(data.approvedAt).toISOString().split('T')[0]
+      : issueDateStr;
 
-    for (const item of data.items) {
-      page.drawText(item.title, {
-        x: 60,
-        y,
-        size: 10,
-        font: fontBold,
-        color: textColor,
-      });
-      page.drawText(String(item.quantity), {
-        x: 345,
-        y,
-        size: 9,
+    const summaryMeta: Array<[string, string]> = [
+      ['Currency:', data.currency],
+      ['Approved By:', data.approvedByName || 'Authorized Agency Officer'],
+      ['Approved Date:', approvedDateStr],
+      [
+        'Payment Status:',
+        data.paymentStatus || (dueNum === 0 ? 'PAID' : 'UNPAID'),
+      ],
+    ];
+
+    for (const [k, v] of summaryMeta) {
+      activePage.drawText(k, {
+        x: rightInfoX + 12,
+        y: rightInfoY,
+        size: 8.2,
         font: fontRegular,
-        color: textColor,
+        color: BRAND_COLORS.textMuted,
       });
-      page.drawText(Number(item.unitPrice).toFixed(2), {
-        x: 390,
-        y,
-        size: 9,
-        font: fontRegular,
-        color: textColor,
-      });
-      page.drawText(Number(item.totalPrice).toFixed(2), {
-        x: 470,
-        y,
-        size: 9,
+      const clipped =
+        wrapPdfLines(v, fontBold, 8.2, colWidth - 105, 1)[0] || '';
+      drawRightAlignedText(activePage, clipped, {
+        rightX: rightInfoX + colWidth - 12,
+        y: rightInfoY,
+        size: 8.2,
         font: fontBold,
-        color: textColor,
+        color:
+          k === 'Payment Status:'
+            ? BRAND_COLORS.forestGreen
+            : BRAND_COLORS.textDark,
+      });
+      rightInfoY -= 13.5;
+    }
+
+    y = infoBottomY - 22;
+
+    // 2. Itemized Cost Table
+    const drawTableHeader = () => {
+      activePage.drawRectangle({
+        x: PDF_MARGIN_X,
+        y: y - 22,
+        width: PDF_CONTENT_WIDTH,
+        height: 22,
+        color: BRAND_COLORS.forestGreen,
       });
 
-      if (item.description) {
-        y -= 12;
-        page.drawText(item.description.slice(0, 75), {
-          x: 60,
-          y,
-          size: 8,
-          font: fontRegular,
-          color: mutedColor,
-        });
+      activePage.drawText('SERVICE / ITEM DESCRIPTION', {
+        x: PDF_MARGIN_X + 10,
+        y: y - 14.5,
+        size: 8.2,
+        font: fontBold,
+        color: BRAND_COLORS.white,
+      });
+      drawRightAlignedText(activePage, 'QTY', {
+        rightX: PDF_MARGIN_X + 328,
+        y: y - 14.5,
+        size: 8.2,
+        font: fontBold,
+        color: BRAND_COLORS.white,
+      });
+      drawRightAlignedText(activePage, `UNIT (${data.currency})`, {
+        rightX: PDF_MARGIN_X + 414,
+        y: y - 14.5,
+        size: 8.2,
+        font: fontBold,
+        color: BRAND_COLORS.white,
+      });
+      drawRightAlignedText(activePage, `TOTAL (${data.currency})`, {
+        rightX: PDF_RIGHT_X - 10,
+        y: y - 14.5,
+        size: 8.2,
+        font: fontBold,
+        color: BRAND_COLORS.white,
+      });
+
+      y -= 22;
+    };
+
+    ensureSpace(64);
+    drawTableHeader();
+
+    data.items.forEach((item, idx) => {
+      const titleLines = wrapPdfLines(item.title, fontBold, 9.2, 268, 2);
+      const descLines = item.description
+        ? wrapPdfLines(item.description, fontRegular, 8, 268, 2)
+        : [];
+      const rowHeight = Math.max(
+        26,
+        12 + titleLines.length * 11.5 + descLines.length * 10,
+      );
+
+      if (y - rowHeight < 70) {
+        const next = addBrandedPage();
+        activePage = next.page;
+        y = next.startY;
+        drawTableHeader();
       }
 
-      y -= 16;
-      page.drawLine({
-        start: { x: 50, y: y + 8 },
-        end: { x: width - 50, y: y + 8 },
-        thickness: 0.5,
-        color: rgb(0.9, 0.9, 0.9),
-      });
-    }
-
-    // 4. Financial Totals Section
-    y -= 15;
-    const totalsX = width - 220;
-
-    page.drawText('Subtotal:', {
-      x: totalsX,
-      y,
-      size: 9,
-      font: fontRegular,
-      color: mutedColor,
-    });
-    page.drawText(`${Number(data.subtotal).toFixed(2)} ${data.currency}`, {
-      x: width - 100,
-      y,
-      size: 9,
-      font: fontRegular,
-      color: textColor,
-    });
-
-    if (Number(data.discount) > 0) {
-      y -= 14;
-      page.drawText('Discount:', {
-        x: totalsX,
-        y,
-        size: 9,
-        font: fontRegular,
-        color: mutedColor,
-      });
-      page.drawText(`- ${Number(data.discount).toFixed(2)} ${data.currency}`, {
-        x: width - 100,
-        y,
-        size: 9,
-        font: fontRegular,
-        color: rgb(0.8, 0.2, 0.2),
-      });
-    }
-
-    if (Number(data.taxAmount) > 0) {
-      y -= 14;
-      page.drawText('Tax / VAT:', {
-        x: totalsX,
-        y,
-        size: 9,
-        font: fontRegular,
-        color: mutedColor,
-      });
-      page.drawText(`${Number(data.taxAmount).toFixed(2)} ${data.currency}`, {
-        x: width - 100,
-        y,
-        size: 9,
-        font: fontRegular,
-        color: textColor,
-      });
-    }
-
-    y -= 16;
-    page.drawRectangle({
-      x: totalsX - 10,
-      y: y - 5,
-      width: width - totalsX - 40,
-      height: 24,
-      color: lightBg,
-    });
-
-    page.drawText('GRAND TOTAL:', {
-      x: totalsX,
-      y: y + 2,
-      size: 11,
-      font: fontBold,
-      color: primaryColor,
-    });
-    page.drawText(`${Number(data.grandTotal).toFixed(2)} ${data.currency}`, {
-      x: width - 100,
-      y: y + 2,
-      size: 11,
-      font: fontBold,
-      color: primaryColor,
-    });
-
-    if (data.totalPaid !== undefined && data.dueAmount !== undefined) {
-      y -= 18;
-      page.drawText('TOTAL PAID:', {
-        x: totalsX,
-        y,
-        size: 9,
-        font: fontBold,
-        color: rgb(0.08, 0.5, 0.25),
-      });
-      page.drawText(`${Number(data.totalPaid).toFixed(2)} ${data.currency}`, {
-        x: width - 100,
-        y,
-        size: 9,
-        font: fontBold,
-        color: rgb(0.08, 0.5, 0.25),
+      const rowBottomY = y - rowHeight;
+      activePage.drawRectangle({
+        x: PDF_MARGIN_X,
+        y: rowBottomY,
+        width: PDF_CONTENT_WIDTH,
+        height: rowHeight,
+        color: idx % 2 === 1 ? BRAND_COLORS.softSurface : BRAND_COLORS.white,
+        borderColor: BRAND_COLORS.borderLight,
+        borderWidth: 0.5,
       });
 
-      y -= 14;
-      const dueNum = Number(data.dueAmount);
-      const dueColor =
-        dueNum > 0 ? rgb(0.75, 0.35, 0.05) : rgb(0.08, 0.5, 0.25);
-      page.drawText('REMAINING DUE:', {
-        x: totalsX,
-        y,
-        size: 9,
-        font: fontBold,
-        color: dueColor,
-      });
-      page.drawText(`${dueNum.toFixed(2)} ${data.currency}`, {
-        x: width - 100,
-        y,
-        size: 9,
-        font: fontBold,
-        color: dueColor,
-      });
-    }
-
-    // 5. Approval & Validity Stamp
-    y -= 32;
-    if (data.status === 'APPROVED' && data.approvedByName) {
-      const approvedDateStr = data.approvedAt
-        ? new Date(data.approvedAt).toISOString().split('T')[0]
-        : '';
-      const statusSuffix = data.paymentStatus
-        ? ` | Payment: ${data.paymentStatus}`
-        : '';
-      page.drawText(
-        `APPROVED BY: ${data.approvedByName} on ${approvedDateStr}${statusSuffix}`,
-        {
-          x: 50,
-          y,
-          size: 9,
+      let lineY = y - 13;
+      for (const tLine of titleLines) {
+        activePage.drawText(tLine, {
+          x: PDF_MARGIN_X + 10,
+          y: lineY,
+          size: 9.2,
           font: fontBold,
-          color: rgb(0.1, 0.6, 0.3),
+          color: BRAND_COLORS.textDark,
+        });
+        lineY -= 11.5;
+      }
+      for (const dLine of descLines) {
+        activePage.drawText(dLine, {
+          x: PDF_MARGIN_X + 10,
+          y: lineY,
+          size: 8,
+          font: fontRegular,
+          color: BRAND_COLORS.textMuted,
+        });
+        lineY -= 10;
+      }
+
+      const numY = y - 14;
+      drawRightAlignedText(activePage, String(item.quantity), {
+        rightX: PDF_MARGIN_X + 328,
+        y: numY,
+        size: 9,
+        font: fontRegular,
+        color: BRAND_COLORS.textDark,
+      });
+      drawRightAlignedText(activePage, formatPdfMoney(item.unitPrice, ''), {
+        rightX: PDF_MARGIN_X + 414,
+        y: numY,
+        size: 9,
+        font: fontRegular,
+        color: BRAND_COLORS.textDark,
+      });
+      drawRightAlignedText(activePage, formatPdfMoney(item.totalPrice, ''), {
+        rightX: PDF_RIGHT_X - 10,
+        y: numY,
+        size: 9.2,
+        font: fontBold,
+        color: BRAND_COLORS.textDark,
+      });
+
+      y = rowBottomY;
+    });
+
+    // 3. Financial Summary Card (Right-Aligned Block)
+    y -= 18;
+    const summaryWidth = 248;
+    const summaryX = PDF_RIGHT_X - summaryWidth;
+    const discountNum = Number(data.discount ?? 0);
+    const taxNum = Number(data.taxAmount ?? 0);
+
+    ensureSpace(125);
+
+    const drawSummaryLine = (
+      label: string,
+      value: string,
+      options?: {
+        highlightBg?: typeof BRAND_COLORS.softGreen;
+        color?: typeof BRAND_COLORS.textDark;
+        bold?: boolean;
+      },
+    ) => {
+      const h = options?.highlightBg ? 24 : 18;
+      const bottom = y - h;
+      if (options?.highlightBg) {
+        activePage.drawRectangle({
+          x: summaryX,
+          y: bottom,
+          width: summaryWidth,
+          height: h,
+          color: options.highlightBg,
+          borderColor: BRAND_COLORS.borderLight,
+          borderWidth: 0.6,
+        });
+      }
+      const textY = bottom + (options?.highlightBg ? 7.5 : 5);
+      activePage.drawText(label, {
+        x: summaryX + 10,
+        y: textY,
+        size: options?.highlightBg ? 9.5 : 8.8,
+        font: options?.bold ? fontBold : fontRegular,
+        color: options?.color ?? BRAND_COLORS.textMuted,
+      });
+      drawRightAlignedText(activePage, value, {
+        rightX: PDF_RIGHT_X - 10,
+        y: textY,
+        size: options?.highlightBg ? 10 : 9,
+        font: fontBold,
+        color: options?.color ?? BRAND_COLORS.textDark,
+      });
+      y = bottom;
+    };
+
+    drawSummaryLine('Subtotal:', formatPdfMoney(data.subtotal, data.currency));
+    if (discountNum > 0) {
+      drawSummaryLine(
+        'Discount:',
+        `- ${formatPdfMoney(discountNum, data.currency)}`,
+        { color: BRAND_COLORS.crimson },
+      );
+    }
+    if (taxNum > 0) {
+      drawSummaryLine('Tax / VAT:', formatPdfMoney(taxNum, data.currency));
+    }
+
+    y -= 4;
+    drawSummaryLine(
+      'TOTAL AGREED COST',
+      formatPdfMoney(data.grandTotal, data.currency),
+      {
+        highlightBg: BRAND_COLORS.softGreen,
+        color: BRAND_COLORS.forestGreen,
+        bold: true,
+      },
+    );
+
+    if (data.totalPaid !== undefined && dueNum !== undefined) {
+      y -= 3;
+      drawSummaryLine(
+        'Total Paid To Date:',
+        formatPdfMoney(data.totalPaid, data.currency),
+        { color: BRAND_COLORS.forestGreen, bold: true },
+      );
+      drawSummaryLine(
+        dueNum <= 0 ? 'REMAINING DUE (SETTLED)' : 'REMAINING BALANCE DUE',
+        formatPdfMoney(dueNum, data.currency),
+        {
+          highlightBg:
+            dueNum <= 0 ? BRAND_COLORS.softGreen : BRAND_COLORS.softGold,
+          color: dueNum <= 0 ? BRAND_COLORS.forestGreen : BRAND_COLORS.goldDark,
+          bold: true,
         },
       );
     }
 
-    // 5.5. Installment Payment History (if payments recorded)
-    let activePage = page;
+    // 4. Installment Payment History
     if (data.payments && data.payments.length > 0) {
-      if (y < 180) {
-        activePage = pdfDoc.addPage([595.28, 841.89]);
-        y = height - 50;
-      } else {
-        y -= 24;
-      }
+      y -= 24;
+      ensureSpace(65);
 
       activePage.drawText('PAYMENT HISTORY (CONFIRMED INSTALLMENTS)', {
-        x: 50,
+        x: PDF_MARGIN_X,
         y,
         size: 9,
         font: fontBold,
-        color: primaryColor,
+        color: BRAND_COLORS.forestGreen,
       });
-      y -= 14;
+      activePage.drawRectangle({
+        x: PDF_MARGIN_X,
+        y: y - 4,
+        width: 80,
+        height: 2,
+        color: BRAND_COLORS.gold,
+      });
+      y -= 16;
 
-      for (const p of data.payments.slice(0, 12)) {
-        if (y < 95) {
-          activePage = pdfDoc.addPage([595.28, 841.89]);
-          y = height - 50;
-        }
+      for (const p of data.payments.slice(0, 15)) {
+        ensureSpace(24);
+        const rowH = 20;
+        const bottom = y - rowH;
+        activePage.drawRectangle({
+          x: PDF_MARGIN_X,
+          y: bottom,
+          width: PDF_CONTENT_WIDTH,
+          height: rowH,
+          color: BRAND_COLORS.softSurface,
+          borderColor: BRAND_COLORS.borderLight,
+          borderWidth: 0.5,
+        });
+
         const paidDateStr = new Date(p.paidAt).toISOString().split('T')[0];
         const methodLabel = p.method.replace(/_/g, ' ');
-        const notePart = p.note ? ` - ${p.note.slice(0, 32)}` : '';
-        activePage.drawText(
-          `${paidDateStr}  |  ${p.receiptNumber}  |  ${methodLabel}${notePart}`,
-          { x: 50, y, size: 8, font: fontRegular, color: textColor },
-        );
-        activePage.drawText(`${Number(p.amount).toFixed(2)} ${data.currency}`, {
-          x: width - 120,
-          y,
-          size: 8,
-          font: fontBold,
-          color: textColor,
+        const notePart = p.note ? ` • ${p.note}` : '';
+        const leftDesc =
+          wrapPdfLines(
+            `${p.receiptNumber}  |  ${paidDateStr}  |  ${methodLabel}${notePart}`,
+            fontRegular,
+            8.2,
+            PDF_CONTENT_WIDTH - 140,
+            1,
+          )[0] || p.receiptNumber;
+
+        activePage.drawText(leftDesc, {
+          x: PDF_MARGIN_X + 10,
+          y: bottom + 6.5,
+          size: 8.2,
+          font: fontRegular,
+          color: BRAND_COLORS.textDark,
         });
-        y -= 13;
+        drawRightAlignedText(
+          activePage,
+          formatPdfMoney(p.amount, data.currency),
+          {
+            rightX: PDF_RIGHT_X - 10,
+            y: bottom + 6.5,
+            size: 8.4,
+            font: fontBold,
+            color: BRAND_COLORS.forestGreen,
+          },
+        );
+        y = bottom;
       }
     }
 
-    // 6. Terms & Conditions
-    if (y < 110) {
-      activePage = pdfDoc.addPage([595.28, 841.89]);
-      y = height - 50;
-    } else {
-      y -= 20;
-    }
+    // 5. Terms & Conditions
+    y -= 24;
+    ensureSpace(55);
     activePage.drawText('TERMS & CONDITIONS', {
-      x: 50,
+      x: PDF_MARGIN_X,
       y,
       size: 9,
       font: fontBold,
-      color: primaryColor,
+      color: BRAND_COLORS.forestGreen,
+    });
+    activePage.drawRectangle({
+      x: PDF_MARGIN_X,
+      y: y - 4,
+      width: 56,
+      height: 2,
+      color: BRAND_COLORS.gold,
     });
     y -= 14;
 
-    const termsLines = data.termsAndConditions.split('\n');
-    for (const line of termsLines.slice(0, 6)) {
-      activePage.drawText(line.trim(), {
-        x: 50,
+    const termsWrapped = wrapPdfLines(
+      data.termsAndConditions,
+      fontRegular,
+      8.2,
+      PDF_CONTENT_WIDTH,
+      10,
+    );
+    for (const line of termsWrapped) {
+      ensureSpace(16);
+      activePage.drawText(line, {
+        x: PDF_MARGIN_X,
         y,
-        size: 8,
+        size: 8.2,
         font: fontRegular,
-        color: mutedColor,
+        color: BRAND_COLORS.textMuted,
       });
-      y -= 11;
+      y -= 11.5;
     }
 
-    // Footer
-    activePage.drawText(
-      'TravelPilot — Confidential Agency Quotation & Billing Statement',
-      {
-        x: width / 2 - 125,
-        y: 25,
-        size: 8,
-        font: fontRegular,
-        color: mutedColor,
-      },
-    );
+    // Footer across all pages
+    pages.forEach((pg, idx) => {
+      drawBrandedFooter(pg, fontRegular, fontBold, {
+        agencyName: data.agencyName,
+        subtitle: 'Official Agency Quotation & Billing Statement',
+        pageNumber: idx + 1,
+        totalPages: pages.length,
+      });
+    });
 
     return pdfDoc.save();
   }
