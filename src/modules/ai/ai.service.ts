@@ -19,8 +19,8 @@ export class AiService {
   async generateDraft(dto: GenerateAiDraftDto, authorStaffId: string) {
     let lead: any = null;
     if (dto.leadId) {
-      lead = await this.prisma.lead.findUnique({
-        where: { id: dto.leadId },
+      lead = await this.prisma.lead.findFirst({
+        where: { id: dto.leadId, deletedAt: null },
       });
 
       if (!lead) {

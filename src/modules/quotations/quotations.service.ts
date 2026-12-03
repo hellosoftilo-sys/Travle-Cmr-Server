@@ -71,8 +71,8 @@ export class QuotationsService {
 
   async create(leadId: string, dto: CreateQuotationDto, creatorId: string) {
     const [lead, settings, count] = await Promise.all([
-      this.prisma.lead.findUnique({
-        where: { id: leadId },
+      this.prisma.lead.findFirst({
+        where: { id: leadId, deletedAt: null },
         select: { id: true, stage: true },
       }),
       this.prisma.agencySettings.findFirst(),
@@ -162,8 +162,8 @@ export class QuotationsService {
 
   async findByLead(leadId: string) {
     const [lead, quotations] = await Promise.all([
-      this.prisma.lead.findUnique({
-        where: { id: leadId },
+      this.prisma.lead.findFirst({
+        where: { id: leadId, deletedAt: null },
         select: { id: true },
       }),
       this.prisma.quotation.findMany({
@@ -202,7 +202,7 @@ export class QuotationsService {
       },
     });
 
-    if (!quotation) {
+    if (!quotation || quotation.lead?.deletedAt) {
       throw new NotFoundException(`Quotation with ID ${id} not found`);
     }
 

@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service.js';
 import {
   PaymentStatus,
@@ -10,6 +14,7 @@ import {
 import { computeLeadFinancialSummary } from '../../common/utils/finance.util.js';
 import { CreateLeadDto } from './dto/create-lead.dto.js';
 import { UpdateLeadDto } from './dto/update-lead.dto.js';
+import { DeleteLeadDto } from './dto/delete-lead.dto.js';
 import {
   LEAD_ALLOWED_SORT_FIELDS,
   LEAD_SEARCHABLE_FIELDS,
@@ -313,7 +318,7 @@ export class LeadsService {
   async trackPublicStatus(trackingCode: string) {
     const normalizedCode = trackingCode.trim().toUpperCase();
     const lead = await this.prisma.lead.findFirst({
-      where: { trackingCode: normalizedCode },
+      where: { trackingCode: normalizedCode, deletedAt: null },
     });
 
     if (!lead) {
@@ -370,6 +375,7 @@ export class LeadsService {
       allowedSortFields: LEAD_ALLOWED_SORT_FIELDS,
       defaultSortBy: 'createdAt',
       defaultSortOrder: 'desc',
+      baseWhere: { deletedAt: null },
     });
 
     const [total, data] = await Promise.all([
@@ -431,8 +437,8 @@ export class LeadsService {
   }
 
   async findOne(id: string) {
-    const lead = await this.prisma.lead.findUnique({
-      where: { id },
+    const lead = await this.prisma.lead.findFirst({
+      where: { id, deletedAt: null },
       include: {
         assignedTo: {
           select: { id: true, name: true, email: true },
@@ -566,9 +572,82 @@ export class LeadsService {
     return updated;
   }
 
+  async softDelete(id: string, dto: DeleteLeadDto, actorId: string) {
+    const cleanReason = (dto.reason ?? '').trim();
+    const cleanConfirmation = (dto.confirmation ?? '').trim();
+
+    if (cleanReason.length < 3) {
+      throw new BadRequestException(
+        'Deletion reason must be at least 3 characters',
+      );
+    }
+
+    if (!/^confirm$/i.test(cleanConfirmation)) {
+      throw new BadRequestException(
+        'You must type "confirm" to delete this lead',
+      );
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const lead = await tx.lead.findFirst({
+        where: { id, deletedAt: null },
+        select: {
+          id: true,
+          trackingCode: true,
+          customerName: true,
+          category: true,
+          stage: true,
+        },
+      });
+
+      if (!lead) {
+        throw new NotFoundException(`Lead with ID ${id} not found`);
+      }
+
+      const deletedAt = new Date();
+      const updated = await tx.lead.update({
+        where: { id },
+        data: {
+          deletedAt,
+          deletedById: actorId,
+          deletionReason: cleanReason,
+        },
+        select: {
+          id: true,
+          deletedAt: true,
+          deletionReason: true,
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          actorId,
+          action: 'LEAD_SOFT_DELETED',
+          entityType: 'Lead',
+          entityId: id,
+          metadata: {
+            trackingCode: lead.trackingCode,
+            customerName: lead.customerName,
+            category: lead.category,
+            stage: lead.stage,
+            reason: cleanReason,
+            deletedAt: deletedAt.toISOString(),
+          },
+        },
+      });
+
+      return {
+        message: 'Lead deleted successfully',
+        id: updated.id,
+        deletedAt: updated.deletedAt,
+        deletionReason: updated.deletionReason,
+      };
+    });
+  }
+
   private async ensureLeadExists(id: string) {
-    const lead = await this.prisma.lead.findUnique({
-      where: { id },
+    const lead = await this.prisma.lead.findFirst({
+      where: { id, deletedAt: null },
       select: { id: true },
     });
     if (!lead) {
@@ -601,8 +680,8 @@ export class LeadsService {
 
   async getNotes(leadId: string) {
     const [lead, notes] = await Promise.all([
-      this.prisma.lead.findUnique({
-        where: { id: leadId },
+      this.prisma.lead.findFirst({
+        where: { id: leadId, deletedAt: null },
         select: { id: true },
       }),
       this.prisma.leadNote.findMany({

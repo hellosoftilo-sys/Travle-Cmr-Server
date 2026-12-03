@@ -9,8 +9,8 @@ export class FollowUpsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async create(leadId: string, dto: CreateFollowUpDto, actorId: string) {
-    const lead = await this.prisma.lead.findUnique({
-      where: { id: leadId },
+    const lead = await this.prisma.lead.findFirst({
+      where: { id: leadId, deletedAt: null },
       select: { id: true },
     });
 
@@ -55,8 +55,8 @@ export class FollowUpsService {
 
   async findByLead(leadId: string) {
     const [lead, tasks] = await Promise.all([
-      this.prisma.lead.findUnique({
-        where: { id: leadId },
+      this.prisma.lead.findFirst({
+        where: { id: leadId, deletedAt: null },
         select: { id: true },
       }),
       this.prisma.followUpTask.findMany({
@@ -78,10 +78,15 @@ export class FollowUpsService {
   async update(id: string, dto: UpdateFollowUpDto, actorId: string) {
     const existing = await this.prisma.followUpTask.findUnique({
       where: { id },
-      select: { id: true, status: true, dueAt: true },
+      select: {
+        id: true,
+        status: true,
+        dueAt: true,
+        lead: { select: { deletedAt: true } },
+      },
     });
 
-    if (!existing) {
+    if (!existing || existing.lead?.deletedAt) {
       throw new NotFoundException(`Follow-up task with ID ${id} not found`);
     }
 

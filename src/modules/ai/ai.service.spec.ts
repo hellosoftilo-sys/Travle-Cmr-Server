@@ -35,7 +35,7 @@ describe('AiService', () => {
 
   const mockPrismaService = {
     lead: {
-      findUnique: vi.fn(),
+      findFirst: vi.fn(),
     },
     package: {
       findMany: vi.fn(),
@@ -63,7 +63,7 @@ describe('AiService', () => {
 
   describe('generateDraft', () => {
     it('should generate draft and flag it for human review', async () => {
-      mockPrismaService.lead.findUnique.mockResolvedValue(mockLead);
+      mockPrismaService.lead.findFirst.mockResolvedValue(mockLead);
       mockPrismaService.package.findMany.mockResolvedValue(mockPackages);
 
       const result = await service.generateDraft(
@@ -84,7 +84,7 @@ describe('AiService', () => {
     });
 
     it('should generate Bangla response when requested', async () => {
-      mockPrismaService.lead.findUnique.mockResolvedValue(mockLead);
+      mockPrismaService.lead.findFirst.mockResolvedValue(mockLead);
       mockPrismaService.package.findMany.mockResolvedValue(mockPackages);
 
       const result = await service.generateDraft(

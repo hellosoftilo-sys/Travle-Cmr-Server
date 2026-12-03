@@ -89,8 +89,8 @@ export class PaymentsService {
     }
 
     return this.prisma.$transaction(async (tx) => {
-      const lead = await tx.lead.findUnique({
-        where: { id: leadId },
+      const lead = await tx.lead.findFirst({
+        where: { id: leadId, deletedAt: null },
         select: {
           id: true,
           customerName: true,
@@ -355,8 +355,8 @@ export class PaymentsService {
   }
 
   async findByLead(leadId: string) {
-    const lead = await this.prisma.lead.findUnique({
-      where: { id: leadId },
+    const lead = await this.prisma.lead.findFirst({
+      where: { id: leadId, deletedAt: null },
       select: { id: true },
     });
 
@@ -425,6 +425,7 @@ export class PaymentsService {
       allowedSortFields: PAYMENT_ALLOWED_SORT_FIELDS,
       defaultSortBy: 'paidAt',
       defaultSortOrder: 'desc',
+      baseWhere: { lead: { deletedAt: null } },
     });
 
     const [total, data] = await Promise.all([
@@ -470,6 +471,7 @@ export class PaymentsService {
   async getFinancesOverview() {
     const billedLeads = await this.prisma.lead.findMany({
       where: {
+        deletedAt: null,
         OR: [
           { quotations: { some: { status: QuotationStatus.APPROVED } } },
           { payments: { some: { status: PaymentStatus.CONFIRMED } } },
@@ -630,6 +632,7 @@ export class PaymentsService {
         select: {
           id: true,
           leadId: true,
+          lead: { select: { deletedAt: true } },
           quotationId: true,
           receiptNumber: true,
           amount: true,
@@ -638,7 +641,7 @@ export class PaymentsService {
         },
       });
 
-      if (!existing) {
+      if (!existing || existing.lead?.deletedAt) {
         throw new NotFoundException(`Payment with ID ${id} not found`);
       }
 
@@ -740,7 +743,7 @@ export class PaymentsService {
       },
     });
 
-    if (!payment) {
+    if (!payment || payment.lead?.deletedAt) {
       throw new NotFoundException(`Payment with ID ${id} not found`);
     }
 

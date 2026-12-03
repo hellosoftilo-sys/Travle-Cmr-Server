@@ -60,9 +60,12 @@ export class VisaServicesService {
         },
         _count: { _all: true },
       }),
-      this.prisma.visaInquiry.count(),
+      this.prisma.visaInquiry.count({
+        where: { lead: { deletedAt: null } },
+      }),
       this.prisma.lead.count({
         where: {
+          deletedAt: null,
           OR: [
             {
               category: {

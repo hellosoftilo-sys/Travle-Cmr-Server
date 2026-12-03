@@ -28,36 +28,39 @@ export class DashboardService {
     ] = await Promise.all([
       this.prisma.lead.groupBy({
         by: ['stage'],
+        where: { deletedAt: null },
         _count: { _all: true },
       }),
       this.prisma.quotation.groupBy({
         by: ['status'],
         where: {
           status: { in: [QuotationStatus.DRAFT, QuotationStatus.APPROVED] },
+          lead: { deletedAt: null },
         },
         _count: { _all: true },
       }),
       this.prisma.package.count({ where: { isArchived: false } }),
       this.prisma.followUpTask.count({
-        where: { status: FollowUpStatus.OPEN },
+        where: { status: FollowUpStatus.OPEN, lead: { deletedAt: null } },
       }),
       this.prisma.followUpTask.count({
         where: {
           status: FollowUpStatus.OPEN,
           dueAt: { lt: now },
+          lead: { deletedAt: null },
         },
       }),
       this.prisma.quotation.aggregate({
         where: {
           status: QuotationStatus.APPROVED,
-          lead: { stage: LeadStage.WON },
+          lead: { stage: LeadStage.WON, deletedAt: null },
         },
         _sum: {
           grandTotal: true,
         },
       }),
       this.prisma.followUpTask.findMany({
-        where: { status: FollowUpStatus.OPEN },
+        where: { status: FollowUpStatus.OPEN, lead: { deletedAt: null } },
         orderBy: { dueAt: 'asc' },
         take: 5,
         include: {
@@ -80,6 +83,7 @@ export class DashboardService {
       }),
       this.prisma.lead.findMany({
         where: {
+          deletedAt: null,
           OR: [
             { quotations: { some: { status: QuotationStatus.APPROVED } } },
             { payments: { some: { status: PaymentStatus.CONFIRMED } } },

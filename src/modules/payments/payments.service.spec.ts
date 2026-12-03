@@ -21,6 +21,7 @@ describe('PaymentsService', () => {
   beforeEach(() => {
     prismaMock = {
       lead: {
+        findFirst: vi.fn(),
         findUnique: vi.fn(),
         updateMany: vi.fn(),
         findMany: vi.fn(),
@@ -56,7 +57,7 @@ describe('PaymentsService', () => {
   });
 
   it('records multiple partial installments and computes remaining due accurately', async () => {
-    prismaMock.lead.findUnique.mockResolvedValue({
+    prismaMock.lead.findFirst.mockResolvedValue({
       id: 'lead-1',
       customerName: 'Hasan',
       trackingCode: 'WP-100001',
@@ -124,7 +125,7 @@ describe('PaymentsService', () => {
   });
 
   it('blocks overpayment exceeding remaining due balance', async () => {
-    prismaMock.lead.findUnique.mockResolvedValue({
+    prismaMock.lead.findFirst.mockResolvedValue({
       id: 'lead-1',
       customerName: 'Hasan',
     });
@@ -153,7 +154,7 @@ describe('PaymentsService', () => {
   });
 
   it('rejects payment when no approved bill/quotation exists and no total cost is set on the lead', async () => {
-    prismaMock.lead.findUnique.mockResolvedValue({
+    prismaMock.lead.findFirst.mockResolvedValue({
       id: 'lead-no-quote',
       customerName: 'Karim',
       budget: null,
@@ -171,7 +172,7 @@ describe('PaymentsService', () => {
   });
 
   it('auto-creates bill from lead VisaService total cost on first payment without manual quotation step', async () => {
-    prismaMock.lead.findUnique.mockResolvedValue({
+    prismaMock.lead.findFirst.mockResolvedValue({
       id: 'lead-auto',
       customerName: 'Rafiq',
       trackingCode: 'SV-112233',
@@ -279,7 +280,7 @@ describe('PaymentsService', () => {
       BadRequestException,
     );
 
-    prismaMock.lead.findUnique.mockResolvedValue(null);
+    prismaMock.lead.findFirst.mockResolvedValue(null);
     await expect(service.findByLead('missing-lead')).rejects.toThrow(
       NotFoundException,
     );

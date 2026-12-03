@@ -125,6 +125,7 @@ model StaffUser {
   updatedAt        DateTime     @updatedAt
 
   assignedLeads       Lead[]          @relation("AssignedLeads")
+  deletedLeads        Lead[]          @relation("DeletedLeads")
   leadNotes           LeadNote[]
   followUpTasks       FollowUpTask[]
   createdQuotes       Quotation[]     @relation("CreatedQuotes")
@@ -210,6 +211,10 @@ model Lead {
   visaServiceId      String?
   visaService        VisaService?    @relation(fields: [visaServiceId], references: [id], onDelete: SetNull)
   allocatedSlots     Int             @default(1)
+  deletedAt          DateTime?
+  deletedById        String?
+  deletedBy          StaffUser?      @relation("DeletedLeads", fields: [deletedById], references: [id], onDelete: SetNull)
+  deletionReason     String?         @db.Text
   createdAt          DateTime        @default(now())
   updatedAt          DateTime        @updatedAt
 
@@ -223,6 +228,7 @@ model Lead {
   @@index([trackingCode])
   @@index([category, stage, assignedToId])
   @@index([visaServiceId])
+  @@index([deletedAt])
   @@index([createdAt])
   @@map("leads")
 }

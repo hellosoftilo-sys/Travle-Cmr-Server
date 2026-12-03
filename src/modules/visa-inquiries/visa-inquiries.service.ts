@@ -117,6 +117,7 @@ export class VisaInquiriesService {
       // Check if an active NEW/QUALIFIED lead already exists for this phone + country + visa service
       const existingLead = await tx.lead.findFirst({
         where: {
+          deletedAt: null,
           customerPhone: phone,
           destination: { equals: country.name, mode: 'insensitive' },
           stage: { in: [LeadStage.NEW, LeadStage.QUALIFIED] },
@@ -231,6 +232,7 @@ export class VisaInquiriesService {
       allowedSortFields: VISA_INQUIRY_ALLOWED_SORT_FIELDS,
       defaultSortBy: 'createdAt',
       defaultSortOrder: 'desc',
+      baseWhere: { lead: { deletedAt: null } },
     });
 
     const [total, data] = await Promise.all([
@@ -293,7 +295,7 @@ export class VisaInquiriesService {
       },
     });
 
-    if (!inquiry) {
+    if (!inquiry || inquiry.lead?.deletedAt) {
       throw new NotFoundException(`Visa inquiry with ID ${id} not found`);
     }
 

@@ -1,4 +1,8 @@
-import { ConflictException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { LeadsService } from './leads.service.js';
 import { PrismaService } from '../../database/prisma.service.js';
@@ -14,6 +18,7 @@ describe('LeadsService', () => {
     lead: {
       create: vi.fn(),
       findMany: vi.fn(),
+      findFirst: vi.fn(),
       findUnique: vi.fn(),
       count: vi.fn(),
       update: vi.fn(),
@@ -86,6 +91,7 @@ describe('LeadsService', () => {
         take: 10,
         orderBy: { budget: 'asc' },
         where: expect.objectContaining({
+          deletedAt: null,
           stage: 'QUALIFIED',
           source: 'WHATSAPP',
           budget: { gte: 10000, lte: 50000 },
@@ -311,5 +317,82 @@ describe('LeadsService', () => {
         'staff-1',
       ),
     ).rejects.toThrow(ConflictException);
+  });
+
+  it('should soft-delete an active lead with reason, confirmation, and audit log without hard deleting', async () => {
+    mockPrismaService.lead.findFirst.mockResolvedValue({
+      id: 'lead-1',
+      trackingCode: 'WP-213236',
+      customerName: 'Ahsanul Hoque Sabbir',
+      category: 'WORK_PERMIT',
+      stage: 'LOST',
+    });
+    mockPrismaService.lead.update.mockImplementation(({ data }: any) =>
+      Promise.resolve({
+        id: 'lead-1',
+        deletedAt: data.deletedAt,
+        deletionReason: data.deletionReason,
+      }),
+    );
+
+    const res = await service.softDelete(
+      'lead-1',
+      {
+        reason: '  Duplicate entry created by mistake  ',
+        confirmation: ' CONFIRM ',
+      },
+      'admin-1',
+    );
+
+    expect(mockPrismaService.lead.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'lead-1', deletedAt: null },
+      }),
+    );
+    expect(mockPrismaService.lead.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'lead-1' },
+        data: expect.objectContaining({
+          deletedById: 'admin-1',
+          deletionReason: 'Duplicate entry created by mistake',
+          deletedAt: expect.any(Date),
+        }),
+      }),
+    );
+    expect(mockPrismaService.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          actorId: 'admin-1',
+          action: 'LEAD_SOFT_DELETED',
+          entityType: 'Lead',
+          entityId: 'lead-1',
+          metadata: expect.objectContaining({
+            reason: 'Duplicate entry created by mistake',
+            trackingCode: 'WP-213236',
+          }),
+        }),
+      }),
+    );
+    expect(res.id).toBe('lead-1');
+    expect(res.deletionReason).toBe('Duplicate entry created by mistake');
+  });
+
+  it('should reject soft-delete when confirmation is not "confirm" or lead is already deleted', async () => {
+    await expect(
+      service.softDelete(
+        'lead-1',
+        { reason: 'Duplicate lead', confirmation: 'delete' },
+        'admin-1',
+      ),
+    ).rejects.toThrow(BadRequestException);
+
+    mockPrismaService.lead.findFirst.mockResolvedValue(null);
+    await expect(
+      service.softDelete(
+        'lead-already-deleted',
+        { reason: 'Duplicate lead', confirmation: 'confirm' },
+        'admin-1',
+      ),
+    ).rejects.toThrow(NotFoundException);
   });
 });

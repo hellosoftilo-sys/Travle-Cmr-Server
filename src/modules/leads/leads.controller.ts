@@ -2,6 +2,8 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -15,11 +17,14 @@ import { CreateLeadDto } from './dto/create-lead.dto.js';
 import { UpdateLeadDto } from './dto/update-lead.dto.js';
 import { LeadQueryDto } from './dto/lead-query.dto.js';
 import { CreateLeadNoteDto } from './dto/create-lead-note.dto.js';
+import { DeleteLeadDto } from './dto/delete-lead.dto.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
+import { Roles } from '../../common/decorators/roles.decorator.js';
 import { Public } from '../../common/decorators/public.decorator.js';
 import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
 import type { AuthenticatedUser } from '../../common/decorators/current-user.decorator.js';
+import { StaffRole } from '../../generated/prisma/client.js';
 
 @ApiTags('Leads')
 @ApiBearerAuth()
@@ -91,6 +96,28 @@ export class LeadsController {
     @CurrentUser('id') actorId: string,
   ) {
     return this.leadsService.update(id, updateLeadDto, actorId);
+  }
+
+  @Post(':id/delete')
+  @Roles(StaffRole.OWNER_ADMIN)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Soft-delete a CRM lead with mandatory reason and "confirm" verification (Admin only; recoverable in database)',
+  })
+  @ApiResponse({ status: 200, description: 'Lead soft-deleted successfully' })
+  @ApiResponse({
+    status: 400,
+    description: 'Missing reason or invalid confirmation text',
+  })
+  @ApiResponse({ status: 403, description: 'OWNER_ADMIN role required' })
+  @ApiResponse({ status: 404, description: 'Lead not found' })
+  async softDelete(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() deleteLeadDto: DeleteLeadDto,
+    @CurrentUser('id') actorId: string,
+  ) {
+    return this.leadsService.softDelete(id, deleteLeadDto, actorId);
   }
 
   @Get(':id/notes')

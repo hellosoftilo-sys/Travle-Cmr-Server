@@ -5,6 +5,7 @@ import { LeadsService } from './leads.service.js';
 import { CreateLeadDto } from './dto/create-lead.dto.js';
 import { UpdateLeadDto } from './dto/update-lead.dto.js';
 import { LeadQueryDto } from './dto/lead-query.dto.js';
+import { DeleteLeadDto } from './dto/delete-lead.dto.js';
 import { LeadSource, ServiceCategory } from '../../generated/prisma/client.js';
 import { TokenService } from '../../common/services/token.service.js';
 import { PrismaService } from '../../database/prisma.service.js';
@@ -25,6 +26,7 @@ describe('LeadsController', () => {
     findAll: vi.fn(),
     findOne: vi.fn(),
     update: vi.fn(),
+    softDelete: vi.fn(),
     getNotes: vi.fn(),
     addNote: vi.fn(),
   };
@@ -93,6 +95,40 @@ describe('LeadsController', () => {
           source: 'UNKNOWN_SOURCE',
         },
         { type: 'body', metatype: CreateLeadDto },
+      ),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('should validate DeleteLeadDto requiring both reason and "confirm" confirmation', async () => {
+    const valid = await validationPipe.transform(
+      {
+        reason: '  Duplicate lead entry  ',
+        confirmation: ' Confirm ',
+      },
+      { type: 'body', metatype: DeleteLeadDto },
+    );
+
+    expect(valid).toBeInstanceOf(DeleteLeadDto);
+    expect(valid.reason).toBe('Duplicate lead entry');
+    expect(valid.confirmation).toBe('Confirm');
+
+    await expect(
+      validationPipe.transform(
+        {
+          reason: 'Duplicate lead entry',
+          confirmation: 'yes',
+        },
+        { type: 'body', metatype: DeleteLeadDto },
+      ),
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      validationPipe.transform(
+        {
+          reason: '  ',
+          confirmation: 'confirm',
+        },
+        { type: 'body', metatype: DeleteLeadDto },
       ),
     ).rejects.toThrow(BadRequestException);
   });
