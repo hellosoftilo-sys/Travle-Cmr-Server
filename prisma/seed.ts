@@ -113,13 +113,13 @@ async function seed() {
     if (!existingSettings) {
       await prisma.agencySettings.create({
         data: {
-          agencyName: 'Daily Fly Travel & Tours',
-          legalName: 'Daily Fly Travel & Tours',
-          email: 'dailyflytraveltours@gmail.com',
+          agencyName: 'Softilo Fly',
+          legalName: 'Softilo Fly',
+          email: 'info@softilofly.com',
           phone: '01355-289399',
           address:
             'Feni Center, 5th floor, Lift (4), Post Office Road, Feni, Bangladesh, 3900',
-          website: 'https://www.daily-fly.com',
+          website: 'https://www.softilofly.com',
           defaultCurrency: 'BDT',
           taxRate: 0.0,
           quotationTerms:

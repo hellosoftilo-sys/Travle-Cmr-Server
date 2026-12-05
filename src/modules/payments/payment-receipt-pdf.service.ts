@@ -49,6 +49,7 @@ export class PaymentReceiptPdfService {
 
     const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
     const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+    const fontItalic = await pdfDoc.embedFont(StandardFonts.HelveticaOblique);
     const logo = await embedBrandLogo(pdfDoc);
 
     const paidDateStr = new Date(data.paidAt).toISOString().split('T')[0];
@@ -66,6 +67,7 @@ export class PaymentReceiptPdfService {
       page,
       fontRegular,
       fontBold,
+      fontItalic,
       logo,
       agencyName: data.agencyName,
       agencyAddress: data.agencyAddress,
@@ -82,7 +84,7 @@ export class PaymentReceiptPdfService {
     // Two-column Client & Transaction Details Cards
     const colGap = 14;
     const colWidth = (PDF_CONTENT_WIDTH - colGap) / 2;
-    const cardHeight = 96;
+    const cardHeight = 98;
     const cardBottomY = y - cardHeight;
 
     // Left Card: Received From
@@ -95,14 +97,21 @@ export class PaymentReceiptPdfService {
       borderColor: BRAND_COLORS.borderLight,
       borderWidth: 0.7,
     });
+    page.drawRectangle({
+      x: PDF_MARGIN_X,
+      y: y - 2.5,
+      width: colWidth,
+      height: 2.5,
+      color: BRAND_COLORS.midnightIndigo,
+    });
 
-    let leftCardY = y - 16;
+    let leftCardY = y - 17;
     page.drawText('ISSUED TO / RECEIVED FROM', {
       x: PDF_MARGIN_X + 12,
       y: leftCardY,
-      size: 8,
+      size: 7.8,
       font: fontBold,
-      color: BRAND_COLORS.goldDark,
+      color: BRAND_COLORS.coralDark,
     });
     leftCardY -= 16;
 
@@ -159,7 +168,7 @@ export class PaymentReceiptPdfService {
           y: leftCardY,
           size: 8.5,
           font: fontBold,
-          color: BRAND_COLORS.forestGreen,
+          color: BRAND_COLORS.midnightIndigo,
         });
         leftCardY -= 11;
       }
@@ -176,14 +185,21 @@ export class PaymentReceiptPdfService {
       borderColor: BRAND_COLORS.borderLight,
       borderWidth: 0.7,
     });
+    page.drawRectangle({
+      x: rightCardX,
+      y: y - 2.5,
+      width: colWidth,
+      height: 2.5,
+      color: BRAND_COLORS.sunsetCoral,
+    });
 
-    let rightCardY = y - 16;
-    page.drawText('TRANSACTION INFORMATION', {
+    let rightCardY = y - 17;
+    page.drawText('PAYMENT DETAILS', {
       x: rightCardX + 12,
       y: rightCardY,
-      size: 8,
+      size: 7.8,
       font: fontBold,
-      color: BRAND_COLORS.goldDark,
+      color: BRAND_COLORS.coralDark,
     });
     rightCardY -= 16;
 
@@ -213,7 +229,7 @@ export class PaymentReceiptPdfService {
         size: 8.5,
         font: fontBold,
         color:
-          k === 'Status:' ? BRAND_COLORS.forestGreen : BRAND_COLORS.textDark,
+          k === 'Status:' ? BRAND_COLORS.settledGreen : BRAND_COLORS.textDark,
       });
       rightCardY -= 14;
     }
@@ -231,7 +247,7 @@ export class PaymentReceiptPdfService {
         )
       : [];
     const heroHeight =
-      76 + (noteLines.length > 0 ? noteLines.length * 12 + 8 : 0);
+      78 + (noteLines.length > 0 ? noteLines.length * 12 + 8 : 0);
     const heroBottomY = y - heroHeight;
 
     page.drawRectangle({
@@ -239,49 +255,49 @@ export class PaymentReceiptPdfService {
       y: heroBottomY,
       width: PDF_CONTENT_WIDTH,
       height: heroHeight,
-      color: BRAND_COLORS.softGreen,
-      borderColor: BRAND_COLORS.forestGreen,
+      color: BRAND_COLORS.softIndigo,
+      borderColor: BRAND_COLORS.midnightIndigo,
       borderWidth: 0.8,
     });
     page.drawRectangle({
       x: PDF_MARGIN_X,
       y: heroBottomY,
-      width: 4.5,
+      width: 5,
       height: heroHeight,
-      color: BRAND_COLORS.gold,
+      color: BRAND_COLORS.sunsetCoral,
     });
 
     page.drawText('AMOUNT RECEIVED THIS INSTALLMENT', {
       x: PDF_MARGIN_X + 18,
-      y: y - 18,
-      size: 8.5,
+      y: y - 19,
+      size: 8.4,
       font: fontBold,
-      color: BRAND_COLORS.goldDark,
+      color: BRAND_COLORS.coralDark,
     });
 
     page.drawText(formatPdfMoney(amountNum, data.currency), {
       x: PDF_MARGIN_X + 18,
-      y: y - 46,
-      size: 21,
+      y: y - 47,
+      size: 21.5,
       font: fontBold,
-      color: BRAND_COLORS.forestGreen,
+      color: BRAND_COLORS.midnightIndigo,
     });
 
     const confirmLabel = 'CONFIRMED';
-    const confirmLabelWidth = fontBold.widthOfTextAtSize(confirmLabel, 8.2);
+    const confirmLabelWidth = fontBold.widthOfTextAtSize(confirmLabel, 8);
     const confirmBadgeWidth = confirmLabelWidth + 28;
     const confirmBadgeX = PDF_RIGHT_X - confirmBadgeWidth - 14;
     page.drawRectangle({
       x: confirmBadgeX,
       y: y - 34,
       width: confirmBadgeWidth,
-      height: 19,
-      color: BRAND_COLORS.forestGreen,
+      height: 18,
+      color: BRAND_COLORS.settledGreen,
     });
     page.drawText(confirmLabel, {
       x: confirmBadgeX + (confirmBadgeWidth - confirmLabelWidth) / 2,
-      y: y - 27.5,
-      size: 8.2,
+      y: y - 28,
+      size: 8,
       font: fontBold,
       color: BRAND_COLORS.white,
     });
@@ -289,7 +305,7 @@ export class PaymentReceiptPdfService {
     drawRightAlignedText(page, `Received on ${paidDateStr}`, {
       rightX: PDF_RIGHT_X - 14,
       y: y - 50,
-      size: 8.5,
+      size: 8.4,
       font: fontRegular,
       color: BRAND_COLORS.textMuted,
     });
@@ -322,14 +338,14 @@ export class PaymentReceiptPdfService {
       y,
       size: 9.5,
       font: fontBold,
-      color: BRAND_COLORS.forestGreen,
+      color: BRAND_COLORS.midnightIndigo,
     });
     page.drawRectangle({
       x: PDF_MARGIN_X,
       y: y - 5,
       width: 72,
       height: 2,
-      color: BRAND_COLORS.gold,
+      color: BRAND_COLORS.sunsetCoral,
     });
     y -= 20;
 
@@ -352,8 +368,8 @@ export class PaymentReceiptPdfService {
         label: 'Total Paid To Date (Confirmed Installments)',
         value: formatPdfMoney(totalPaidNum, data.currency),
         bg: BRAND_COLORS.softSurface,
-        labelColor: BRAND_COLORS.forestGreen,
-        valueColor: BRAND_COLORS.forestGreen,
+        labelColor: BRAND_COLORS.midnightIndigo,
+        valueColor: BRAND_COLORS.settledGreen,
         bold: true,
       },
       {
@@ -362,11 +378,11 @@ export class PaymentReceiptPdfService {
             ? 'Remaining Balance Due (Settled)'
             : 'Remaining Balance Due',
         value: formatPdfMoney(dueNum, data.currency),
-        bg: dueNum <= 0 ? BRAND_COLORS.softGreen : BRAND_COLORS.softGold,
+        bg: dueNum <= 0 ? BRAND_COLORS.softIndigo : BRAND_COLORS.softCoral,
         labelColor:
-          dueNum <= 0 ? BRAND_COLORS.forestGreen : BRAND_COLORS.goldDark,
+          dueNum <= 0 ? BRAND_COLORS.midnightIndigo : BRAND_COLORS.coralDark,
         valueColor:
-          dueNum <= 0 ? BRAND_COLORS.forestGreen : BRAND_COLORS.goldDark,
+          dueNum <= 0 ? BRAND_COLORS.settledGreen : BRAND_COLORS.coralDark,
         bold: true,
       },
     ];
@@ -422,10 +438,10 @@ export class PaymentReceiptPdfService {
     }
 
     page.drawLine({
-      start: { x: PDF_RIGHT_X - 170, y: y - 14 },
+      start: { x: PDF_RIGHT_X - 175, y: y - 14 },
       end: { x: PDF_RIGHT_X, y: y - 14 },
       thickness: 0.8,
-      color: BRAND_COLORS.forestGreen,
+      color: BRAND_COLORS.midnightIndigo,
     });
     drawRightAlignedText(
       page,
@@ -435,7 +451,7 @@ export class PaymentReceiptPdfService {
         y: y - 26,
         size: 8,
         font: fontBold,
-        color: BRAND_COLORS.forestGreen,
+        color: BRAND_COLORS.midnightIndigo,
       },
     );
 

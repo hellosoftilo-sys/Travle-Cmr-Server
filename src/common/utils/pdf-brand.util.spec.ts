@@ -9,18 +9,9 @@ import { PaymentReceiptPdfService } from '../../modules/payments/payment-receipt
 import { QuotationPdfService } from '../../modules/quotations/quotation-pdf.service.js';
 
 describe('Branded PDF Generators & Helpers', () => {
-  it('loads the agency PDF logo bytes cleanly (JPEG or PNG)', () => {
+  it('returns null when no static logo image asset is bundled (typographic letterhead)', () => {
     const bytes = loadBrandLogoBytes();
-    expect(bytes).not.toBeNull();
-    expect(bytes!.length).toBeGreaterThan(1000);
-    const isPng =
-      bytes![0] === 0x89 &&
-      bytes![1] === 0x50 &&
-      bytes![2] === 0x4e &&
-      bytes![3] === 0x47;
-    const isJpg =
-      bytes![0] === 0xff && bytes![1] === 0xd8 && bytes![2] === 0xff;
-    expect(isPng || isJpg).toBe(true);
+    expect(bytes).toBeNull();
   });
 
   it('sanitizes unsupported Unicode symbols and formats currency safely', () => {
@@ -30,7 +21,7 @@ describe('Branded PDF Generators & Helpers', () => {
     expect(formatPdfMoney(15000, 'BDT')).toBe('15,000.00 BDT');
   });
 
-  it('generates a valid branded Invoice & Receipt PDF with embedded logo', async () => {
+  it('generates a valid Softilo Fly Invoice & Receipt PDF with typographic letterhead', async () => {
     const service = new PaymentReceiptPdfService();
     const bytes = await service.generateReceiptPdf({
       receiptNumber: 'PAY-202612-0001',
@@ -50,12 +41,12 @@ describe('Branded PDF Generators & Helpers', () => {
       customerEmail: 'client@example.com',
       destination: 'Romania Work Permit Assistance',
       recordedByName: 'Agency Admin',
-      agencyName: 'Daily Fly Travel & Tours',
+      agencyName: 'Softilo Fly',
       agencyAddress:
         'Feni Center, 5th floor, Lift (4), Post Office Road, Feni, Bangladesh, 3900',
       agencyPhone: '01355-289399',
-      agencyEmail: 'dailyflytraveltours@gmail.com',
-      agencyWebsite: 'daily-fly.com',
+      agencyEmail: 'info@softilofly.com',
+      agencyWebsite: 'softilofly.com',
     });
 
     const header = Buffer.from(bytes.slice(0, 5)).toString('ascii');
@@ -64,7 +55,7 @@ describe('Branded PDF Generators & Helpers', () => {
     expect(loaded.getPageCount()).toBe(1);
   });
 
-  it('generates a valid branded Billing Statement / Quotation PDF with payment history', async () => {
+  it('generates a valid Softilo Fly Billing Statement / Quotation PDF with payment history', async () => {
     const service = new QuotationPdfService();
     const bytes = await service.generatePdf({
       quoteNumber: 'Q-202612-0001',
@@ -94,12 +85,12 @@ describe('Branded PDF Generators & Helpers', () => {
       customerName: 'Tanvir Ahmed',
       customerPhone: '01800000000',
       destination: 'Canada Visitor Visa (TRV) Assistance',
-      agencyName: 'Daily Fly Travel & Tours',
+      agencyName: 'Softilo Fly',
       agencyAddress:
         'Feni Center, 5th floor, Lift (4), Post Office Road, Feni, Bangladesh',
       agencyPhone: '01355-289399',
-      agencyEmail: 'dailyflytraveltours@gmail.com',
-      agencyWebsite: 'www.daily-fly.com',
+      agencyEmail: 'info@softilofly.com',
+      agencyWebsite: 'www.softilofly.com',
       approvedByName: 'Agency Admin',
       approvedAt: new Date('2026-12-01T09:30:00Z'),
       items: [

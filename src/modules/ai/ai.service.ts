@@ -158,7 +158,7 @@ export class AiService {
           .join('\n')
       : 'No active pre-packaged tours found for this destination.';
 
-    const systemPrompt = `You are TravelPilot AI, an advisory sales copilot for agency staff.
+    const systemPrompt = `You are Softilo Fly AI, an advisory sales copilot for agency staff.
 CRITICAL SAFETY & OPERATIONAL RULES:
 1. You are advising the travel agency staff by preparing a DRAFT response.
 2. NEVER invent package prices, flight availability, hotel vacancies, or promises. Only quote facts from the APPROVED PACKAGES context below.
@@ -202,7 +202,7 @@ Task: Generate a helpful, professional ${type} response draft in ${language}.`;
     const customer = lead.customerName || 'Customer';
 
     if (isBengali) {
-      let text = `প্রিয় ${customer},\n\nTravelPilot এর সাথে যোগাযোগ করার জন্য ধন্যবাদ। `;
+      let text = `প্রিয় ${customer},\n\nSoftilo Fly এর সাথে যোগাযোগ করার জন্য ধন্যবাদ। `;
       if (packages.length > 0) {
         text += `আপনার পছন্দসই গন্তব্যের জন্য আমাদের কাছে নিম্নলিখিত প্যাকেজটি রয়েছে:\n`;
         for (const p of packages.slice(0, 2)) {
@@ -218,7 +218,7 @@ Task: Generate a helpful, professional ${type} response draft in ${language}.`;
       if (lead.trackingCode) {
         text += `\nআপনার ফাইল ট্র্যাকিং কোড: ${lead.trackingCode} (আমাদের ওয়েবসাইটের Track Status পেজে গিয়ে যেকোনো সময় আপডেট দেখতে পারবেন)।\n`;
       }
-      text += `\nধন্যবাদ,\nTravelPilot টিম (AI ড্রাফ্ট - রিভিউ সাপেক্ষ)`;
+      text += `\nধন্যবাদ,\nSoftilo Fly টিম (AI ড্রাফ্ট - রিভিউ সাপেক্ষ)`;
       return text;
     }
 
@@ -240,7 +240,7 @@ Task: Generate a helpful, professional ${type} response draft in ${language}.`;
       text += `\nYour File Tracking ID: ${lead.trackingCode} (You can check your live file & visa progress anytime on our Track Status page).\n`;
     }
 
-    text += `\nWarm regards,\nTravelPilot Operations Team (AI Draft — Requires Staff Review)`;
+    text += `\nWarm regards,\nSoftilo Fly Operations Team (AI Draft — Requires Staff Review)`;
     return text;
   }
 }

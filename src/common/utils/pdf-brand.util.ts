@@ -10,17 +10,20 @@ export const PDF_RIGHT_X = A4_WIDTH - PDF_MARGIN_X;
 export const PDF_CONTENT_WIDTH = PDF_RIGHT_X - PDF_MARGIN_X;
 
 export const BRAND_COLORS = {
-  deepGreen: rgb(0.024, 0.141, 0.086), // #062416
-  forestGreen: rgb(0.039, 0.227, 0.137), // #0A3A23
-  gold: rgb(0.851, 0.51, 0.169), // #D9822B
-  goldDark: rgb(0.749, 0.435, 0.118), // #BF6F1E
-  softGreen: rgb(0.929, 0.969, 0.945), // #EDF7F1
-  softGold: rgb(0.996, 0.953, 0.886), // #FEF3E2
-  softSurface: rgb(0.976, 0.98, 0.984), // #F9FAFB
+  deepIndigo: rgb(0.067, 0.055, 0.2), // #110E33
+  midnightIndigo: rgb(0.118, 0.106, 0.294), // #1E1B4B
+  royalIndigo: rgb(0.192, 0.18, 0.506), // #312E81
+  sunsetCoral: rgb(0.851, 0.282, 0.059), // #D9480F
+  coralDark: rgb(0.722, 0.231, 0.039), // #B83B0A
+  peachHighlight: rgb(0.992, 0.729, 0.455), // #FDBA74
+  softIndigo: rgb(0.933, 0.949, 1), // #EEF2FF
+  softCoral: rgb(1, 0.969, 0.929), // #FFF7ED
+  softSurface: rgb(0.973, 0.976, 0.988), // #F8F9FC
+  settledGreen: rgb(0.055, 0.502, 0.357), // #0E805B
   white: rgb(1, 1, 1),
-  textDark: rgb(0.08, 0.11, 0.15),
-  textMuted: rgb(0.39, 0.43, 0.48),
-  borderLight: rgb(0.86, 0.89, 0.88),
+  textDark: rgb(0.094, 0.118, 0.173),
+  textMuted: rgb(0.392, 0.431, 0.494),
+  borderLight: rgb(0.878, 0.894, 0.945),
   crimson: rgb(0.75, 0.15, 0.18),
   softRose: rgb(0.996, 0.945, 0.949),
 };
@@ -29,8 +32,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 let cachedLogoBytes: Uint8Array | null | undefined;
 
 /**
- * Loads the agency PDF banner logo bytes from backend assets or sibling
- * frontend public directory, caching the Buffer in memory.
+ * Optionally loads an explicit PDF brand image if placed in backend assets.
+ * Returns null by default so Softilo Fly renders its clean typographic letterhead.
  */
 export function loadBrandLogoBytes(): Uint8Array | null {
   if (cachedLogoBytes !== undefined) {
@@ -42,8 +45,6 @@ export function loadBrandLogoBytes(): Uint8Array | null {
     path.resolve(__dirname, '../../../assets/pdf-brand-logo.jpg'),
     path.resolve(process.cwd(), 'assets/brand-logo.png'),
     path.resolve(__dirname, '../../../assets/brand-logo.png'),
-    path.resolve(process.cwd(), '../dailyFly/public/logo.png'),
-    path.resolve(__dirname, '../../../../dailyFly/public/logo.png'),
   ];
 
   for (const candidate of candidates) {
@@ -62,7 +63,7 @@ export function loadBrandLogoBytes(): Uint8Array | null {
 }
 
 /**
- * Embeds the PNG or JPEG brand logo into the PDFDocument based on image header bytes.
+ * Embeds the PNG or JPEG brand image into the PDFDocument if present.
  */
 export async function embedBrandLogo(
   pdfDoc: PDFDocument,
@@ -129,9 +130,9 @@ export function sanitizePdfText(
 
 function formatDisplayWebsite(rawWebsite?: string | null): string {
   const trimmed = (rawWebsite || '').trim();
-  if (!trimmed) return 'daily-fly.com';
+  if (!trimmed) return 'softilofly.com';
   return (
-    trimmed.replace(/^https?:\/\//i, '').replace(/\/+$/, '') || 'daily-fly.com'
+    trimmed.replace(/^https?:\/\//i, '').replace(/\/+$/, '') || 'softilofly.com'
   );
 }
 
@@ -251,22 +252,22 @@ export function drawRightAlignedText(
 }
 
 /**
- * Draws the top emerald + gold brand accent bars at the very top of a page.
+ * Draws the top Midnight Indigo + Sunset Coral accent bars on every page.
  */
 export function drawTopAccentBar(page: PDFPage): void {
   page.drawRectangle({
     x: 0,
-    y: A4_HEIGHT - 6,
+    y: A4_HEIGHT - 5.5,
     width: A4_WIDTH,
-    height: 6,
-    color: BRAND_COLORS.forestGreen,
+    height: 5.5,
+    color: BRAND_COLORS.deepIndigo,
   });
   page.drawRectangle({
     x: 0,
-    y: A4_HEIGHT - 8.5,
+    y: A4_HEIGHT - 8,
     width: A4_WIDTH,
     height: 2.5,
-    color: BRAND_COLORS.gold,
+    color: BRAND_COLORS.sunsetCoral,
   });
 }
 
@@ -274,6 +275,7 @@ export interface BrandedHeaderOptions {
   page: PDFPage;
   fontRegular: PDFFont;
   fontBold: PDFFont;
+  fontItalic?: PDFFont;
   logo: PDFImage | null;
   agencyName: string;
   agencyAddress?: string | null;
@@ -288,15 +290,16 @@ export interface BrandedHeaderOptions {
 }
 
 /**
- * Draws the letterhead with the horizontal Daily Fly logo on the LEFT and
- * Phone / Address / Email / daily-fly.com on the RIGHT, followed by a sleek
- * Document Title & Reference Strip cleanly separating header from page body.
+ * Draws the modern Softilo Fly typographic letterhead on the LEFT and
+ * Phone / Website / Email / Address on the RIGHT, followed by a dark
+ * Midnight Indigo document banner with Sunset Coral accent bar.
  */
 export function drawBrandedHeader(opts: BrandedHeaderOptions): number {
   const {
     page,
     fontRegular,
     fontBold,
+    fontItalic,
     logo,
     agencyName,
     agencyAddress,
@@ -312,14 +315,15 @@ export function drawBrandedHeader(opts: BrandedHeaderOptions): number {
 
   drawTopAccentBar(page);
 
-  const topY = A4_HEIGHT - 14;
+  const topY = A4_HEIGHT - 22;
 
-  // 1. LEFT SIDE: Horizontal Brand Logo (centered vertically with contact block)
-  let logoCenterY = topY - 34;
-  let visibleBottomY = topY - 58;
-  let logoEndX = PDF_MARGIN_X + 200;
+  // 1. LEFT SIDE: Typographic Softilo Fly Brand Identity (or optional image if supplied)
+  let brandCenterY = topY - 26;
+  let visibleBottomY = topY - 52;
+  let brandEndX = PDF_MARGIN_X + 205;
+
   if (logo) {
-    const dims = logo.scaleToFit(215, 74);
+    const dims = logo.scaleToFit(200, 64);
     const logoY = topY - dims.height;
     page.drawImage(logo, {
       x: PDF_MARGIN_X,
@@ -327,34 +331,74 @@ export function drawBrandedHeader(opts: BrandedHeaderOptions): number {
       width: dims.width,
       height: dims.height,
     });
-    logoCenterY = logoY + dims.height / 2;
-    // Banner JPG includes outer white padding (~16pt); align divider closely beneath visible artwork
-    visibleBottomY = logoY + Math.min(14, dims.height * 0.2);
-    logoEndX = PDF_MARGIN_X + dims.width;
+    brandCenterY = logoY + dims.height / 2;
+    visibleBottomY = logoY - 4;
+    brandEndX = PDF_MARGIN_X + dims.width;
   } else {
-    page.drawText(
-      sanitizePdfText(agencyName || 'Daily Fly Travel & Tours', fontBold),
-      {
+    const cleanAgency = sanitizePdfText(
+      agencyName || 'Softilo Fly',
+      fontBold,
+    ).trim();
+    const isSoftiloFly = cleanAgency.toLowerCase().startsWith('softilo fly');
+
+    if (isSoftiloFly) {
+      const primaryWord = 'Softilo';
+      const accentWord = 'Fly';
+      const wordSize = 22;
+      const primaryWidth = fontBold.widthOfTextAtSize(primaryWord, wordSize);
+
+      page.drawText(primaryWord, {
         x: PDF_MARGIN_X,
-        y: topY - 26,
-        size: 16,
+        y: topY - 20,
+        size: wordSize,
         font: fontBold,
-        color: BRAND_COLORS.forestGreen,
-      },
-    );
-    page.drawText('Explore the world with us', {
-      x: PDF_MARGIN_X,
-      y: topY - 42,
-      size: 9,
-      font: fontBold,
-      color: BRAND_COLORS.goldDark,
-    });
-    logoCenterY = topY - 32;
-    visibleBottomY = topY - 48;
+        color: BRAND_COLORS.midnightIndigo,
+      });
+      page.drawText(accentWord, {
+        x: PDF_MARGIN_X + primaryWidth + 4,
+        y: topY - 20,
+        size: wordSize,
+        font: fontBold,
+        color: BRAND_COLORS.sunsetCoral,
+      });
+      page.drawText('TRAVEL & TOURS', {
+        x: PDF_MARGIN_X,
+        y: topY - 33,
+        size: 8,
+        font: fontBold,
+        color: BRAND_COLORS.textMuted,
+      });
+      page.drawText('Explore the world with us', {
+        x: PDF_MARGIN_X,
+        y: topY - 45,
+        size: 8.5,
+        font: fontItalic || fontRegular,
+        color: BRAND_COLORS.coralDark,
+      });
+    } else {
+      const nameLines = wrapPdfLines(cleanAgency, fontBold, 18, 230, 1);
+      page.drawText(nameLines[0] || 'Softilo Fly', {
+        x: PDF_MARGIN_X,
+        y: topY - 22,
+        size: 18,
+        font: fontBold,
+        color: BRAND_COLORS.midnightIndigo,
+      });
+      page.drawText('Explore the world with us', {
+        x: PDF_MARGIN_X,
+        y: topY - 38,
+        size: 8.5,
+        font: fontItalic || fontRegular,
+        color: BRAND_COLORS.coralDark,
+      });
+    }
+
+    brandCenterY = topY - 27;
+    visibleBottomY = topY - 50;
   }
 
-  // 2. RIGHT SIDE: Phone, Website (www.daily-fly.com), Email, then 1-line Address
-  const rightMaxWidth = Math.max(220, PDF_RIGHT_X - logoEndX - 14);
+  // 2. RIGHT SIDE: Contact Details Stack
+  const rightMaxWidth = Math.max(220, PDF_RIGHT_X - brandEndX - 14);
   const rightLines: string[] = [];
   if (agencyPhone?.trim()) {
     rightLines.push(agencyPhone.trim());
@@ -367,15 +411,14 @@ export function drawBrandedHeader(opts: BrandedHeaderOptions): number {
     rightLines.push(agencyAddress.trim());
   }
 
-  const lineStep = 12;
+  const lineStep = 11.5;
   const blockSpan = (rightLines.length - 1) * lineStep;
-  // Vertically center the 4-line text stack cleanly against the logo's center axis
-  let rightY = logoCenterY + blockSpan / 2 - 2.5;
+  let rightY = brandCenterY + blockSpan / 2 - 2;
   let lastRightLineY = rightY;
 
-  for (const rawLine of rightLines) {
-    const cleanLine = sanitizePdfText(rawLine, fontRegular);
-    let lineSize = 8.5;
+  for (let i = 0; i < rightLines.length; i++) {
+    const cleanLine = sanitizePdfText(rightLines[i], fontRegular);
+    let lineSize = 8.4;
     while (
       lineSize > 6.8 &&
       fontRegular.widthOfTextAtSize(cleanLine, lineSize) > rightMaxWidth
@@ -390,32 +433,26 @@ export function drawBrandedHeader(opts: BrandedHeaderOptions): number {
       rightX: PDF_RIGHT_X,
       y: rightY,
       size: lineSize,
-      font: fontRegular,
-      color: BRAND_COLORS.textDark,
+      font: i === 0 ? fontBold : fontRegular,
+      color: i === 0 ? BRAND_COLORS.midnightIndigo : BRAND_COLORS.textDark,
     });
 
     lastRightLineY = rightY;
     rightY -= lineStep;
   }
 
-  // 3. Letterhead Divider Rule (tightly spaced beneath both sides)
+  // 3. Crisp Divider Rule
   const dividerY = Math.min(visibleBottomY, lastRightLineY) - 10;
   page.drawLine({
     start: { x: PDF_MARGIN_X, y: dividerY },
     end: { x: PDF_RIGHT_X, y: dividerY },
-    thickness: 1.2,
-    color: BRAND_COLORS.forestGreen,
-  });
-  page.drawLine({
-    start: { x: PDF_MARGIN_X, y: dividerY - 2 },
-    end: { x: PDF_MARGIN_X + 210, y: dividerY - 2 },
-    thickness: 2.2,
-    color: BRAND_COLORS.gold,
+    thickness: 0.8,
+    color: BRAND_COLORS.borderLight,
   });
 
-  // 4. Clean Document Title & Reference Strip below Letterhead
-  const bandHeight = 46;
-  const bandTopY = dividerY - 12;
+  // 4. Executive Dark Midnight Indigo Document Hero Banner
+  const bandHeight = 50;
+  const bandTopY = dividerY - 10;
   const bandBottomY = bandTopY - bandHeight;
 
   page.drawRectangle({
@@ -423,50 +460,48 @@ export function drawBrandedHeader(opts: BrandedHeaderOptions): number {
     y: bandBottomY,
     width: PDF_CONTENT_WIDTH,
     height: bandHeight,
-    color: BRAND_COLORS.softGreen,
-    borderColor: BRAND_COLORS.borderLight,
-    borderWidth: 0.6,
+    color: BRAND_COLORS.deepIndigo,
   });
   page.drawRectangle({
     x: PDF_MARGIN_X,
     y: bandBottomY,
-    width: 4.5,
+    width: 5,
     height: bandHeight,
-    color: BRAND_COLORS.forestGreen,
+    color: BRAND_COLORS.sunsetCoral,
   });
 
-  // Left inside band: Document Title + Invoice/Quote Number
+  // Left inside dark banner: Document Title + Reference Number
   page.drawText(sanitizePdfText(documentTitle.toUpperCase(), fontBold), {
     x: PDF_MARGIN_X + 16,
-    y: bandTopY - 19,
+    y: bandTopY - 21,
     size: 14.5,
     font: fontBold,
-    color: BRAND_COLORS.forestGreen,
+    color: BRAND_COLORS.white,
   });
   page.drawText(
     sanitizePdfText(`${documentNumberLabel} ${documentNumberValue}`, fontBold),
     {
       x: PDF_MARGIN_X + 16,
-      y: bandBottomY + 10,
+      y: bandBottomY + 11,
       size: 9.2,
       font: fontBold,
-      color: BRAND_COLORS.goldDark,
+      color: BRAND_COLORS.peachHighlight,
     },
   );
 
-  // Right inside band: Status Badge + Date Summary
+  // Right inside dark banner: Status Pill + Date/Ref Summary
   if (statusBadge) {
     const pillText = sanitizePdfText(statusBadge.label.toUpperCase(), fontBold);
-    const pillTextWidth = fontBold.widthOfTextAtSize(pillText, 8);
+    const pillTextWidth = fontBold.widthOfTextAtSize(pillText, 7.8);
     const pillWidth = pillTextWidth + 18;
-    const pillX = PDF_RIGHT_X - pillWidth - 12;
+    const pillX = PDF_RIGHT_X - pillWidth - 14;
     const pillBg =
       statusBadge.tone === 'green'
-        ? BRAND_COLORS.forestGreen
+        ? BRAND_COLORS.settledGreen
         : statusBadge.tone === 'rose'
           ? BRAND_COLORS.crimson
-          : BRAND_COLORS.gold;
-    const pillY = bandTopY - 22;
+          : BRAND_COLORS.sunsetCoral;
+    const pillY = bandTopY - 23;
 
     page.drawRectangle({
       x: pillX,
@@ -478,25 +513,25 @@ export function drawBrandedHeader(opts: BrandedHeaderOptions): number {
     page.drawText(pillText, {
       x: pillX + (pillWidth - pillTextWidth) / 2,
       y: pillY + 5,
-      size: 8,
+      size: 7.8,
       font: fontBold,
       color: BRAND_COLORS.white,
     });
   }
 
   drawRightAlignedText(page, metaSummaryText, {
-    rightX: PDF_RIGHT_X - 12,
-    y: bandBottomY + 10,
-    size: 8.5,
+    rightX: PDF_RIGHT_X - 14,
+    y: bandBottomY + 11,
+    size: 8.4,
     font: fontRegular,
-    color: BRAND_COLORS.textDark,
+    color: BRAND_COLORS.softIndigo,
   });
 
   return bandBottomY - 18;
 }
 
 /**
- * Draws the standardized Daily Fly footer across each generated page.
+ * Draws the standardized Softilo Fly footer across each generated page.
  */
 export function drawBrandedFooter(
   page: PDFPage,
@@ -513,7 +548,7 @@ export function drawBrandedFooter(
   page.drawLine({
     start: { x: PDF_MARGIN_X, y: 40 },
     end: { x: PDF_RIGHT_X, y: 40 },
-    thickness: 0.6,
+    thickness: 0.7,
     color: BRAND_COLORS.borderLight,
   });
 
@@ -532,6 +567,6 @@ export function drawBrandedFooter(
     y: 26,
     size: 7.8,
     font: fontBold,
-    color: BRAND_COLORS.forestGreen,
+    color: BRAND_COLORS.midnightIndigo,
   });
 }

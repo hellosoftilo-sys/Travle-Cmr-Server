@@ -8,7 +8,7 @@ async function bootstrap() {
   const port = parseInt(process.env.PORT || '5000', 10);
   await app.listen(port);
   logger.log(
-    `TravelPilot backend listening on http://localhost:${port}/api/v1`,
+    `Softilo Fly backend listening on http://localhost:${port}/api/v1`,
   );
   logger.log(
     `Swagger documentation available at http://localhost:${port}/api/docs`,

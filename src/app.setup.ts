@@ -65,9 +65,9 @@ export function configureApp(app: INestApplication): void {
   // OpenAPI / Swagger Documentation (disable in production via ENABLE_SWAGGER=false to reduce cold-start overhead)
   if (process.env.ENABLE_SWAGGER !== 'false') {
     const config = new DocumentBuilder()
-      .setTitle('TravelPilot Backend API')
+      .setTitle('Softilo Fly Backend API')
       .setDescription(
-        'Private AI Travel Sales & Operations Management System API for authorized staff',
+        'Softilo Fly Travel Sales & Operations Management System API for authorized staff',
       )
       .setVersion('1.0')
       .addTag('Auth', 'Staff authentication and session management')

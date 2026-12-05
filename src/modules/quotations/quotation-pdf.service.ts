@@ -79,6 +79,7 @@ export class QuotationPdfService {
 
     const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
     const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+    const fontItalic = await pdfDoc.embedFont(StandardFonts.HelveticaOblique);
     const logo = await embedBrandLogo(pdfDoc);
 
     const issueDateStr = new Date(data.createdAt).toISOString().split('T')[0];
@@ -104,6 +105,7 @@ export class QuotationPdfService {
       page: activePage,
       fontRegular,
       fontBold,
+      fontItalic,
       logo,
       agencyName: data.agencyName,
       agencyAddress: data.agencyAddress,
@@ -128,7 +130,7 @@ export class QuotationPdfService {
     // 1. Two-Column Customer & Summary Card
     const colGap = 14;
     const colWidth = (PDF_CONTENT_WIDTH - colGap) / 2;
-    const infoHeight = 90;
+    const infoHeight = 92;
     const infoBottomY = y - infoHeight;
 
     activePage.drawRectangle({
@@ -140,14 +142,21 @@ export class QuotationPdfService {
       borderColor: BRAND_COLORS.borderLight,
       borderWidth: 0.7,
     });
+    activePage.drawRectangle({
+      x: PDF_MARGIN_X,
+      y: y - 2.5,
+      width: colWidth,
+      height: 2.5,
+      color: BRAND_COLORS.midnightIndigo,
+    });
 
-    let leftInfoY = y - 15;
+    let leftInfoY = y - 16;
     activePage.drawText('PREPARED FOR', {
       x: PDF_MARGIN_X + 12,
       y: leftInfoY,
-      size: 8,
+      size: 7.8,
       font: fontBold,
-      color: BRAND_COLORS.goldDark,
+      color: BRAND_COLORS.coralDark,
     });
     leftInfoY -= 15;
 
@@ -204,7 +213,7 @@ export class QuotationPdfService {
           y: leftInfoY,
           size: 8.2,
           font: fontBold,
-          color: BRAND_COLORS.forestGreen,
+          color: BRAND_COLORS.midnightIndigo,
         });
         leftInfoY -= 10.5;
       }
@@ -221,14 +230,21 @@ export class QuotationPdfService {
       borderColor: BRAND_COLORS.borderLight,
       borderWidth: 0.7,
     });
+    activePage.drawRectangle({
+      x: rightInfoX,
+      y: y - 2.5,
+      width: colWidth,
+      height: 2.5,
+      color: BRAND_COLORS.sunsetCoral,
+    });
 
-    let rightInfoY = y - 15;
+    let rightInfoY = y - 16;
     activePage.drawText('AUTHORIZATION & CURRENCY', {
       x: rightInfoX + 12,
       y: rightInfoY,
-      size: 8,
+      size: 7.8,
       font: fontBold,
-      color: BRAND_COLORS.goldDark,
+      color: BRAND_COLORS.coralDark,
     });
     rightInfoY -= 15;
 
@@ -263,7 +279,7 @@ export class QuotationPdfService {
         font: fontBold,
         color:
           k === 'Payment Status:'
-            ? BRAND_COLORS.forestGreen
+            ? BRAND_COLORS.midnightIndigo
             : BRAND_COLORS.textDark,
       });
       rightInfoY -= 13.5;
@@ -275,42 +291,42 @@ export class QuotationPdfService {
     const drawTableHeader = () => {
       activePage.drawRectangle({
         x: PDF_MARGIN_X,
-        y: y - 22,
+        y: y - 24,
         width: PDF_CONTENT_WIDTH,
-        height: 22,
-        color: BRAND_COLORS.forestGreen,
+        height: 24,
+        color: BRAND_COLORS.deepIndigo,
       });
 
       activePage.drawText('SERVICE / ITEM DESCRIPTION', {
         x: PDF_MARGIN_X + 10,
-        y: y - 14.5,
+        y: y - 15.5,
         size: 8.2,
         font: fontBold,
         color: BRAND_COLORS.white,
       });
       drawRightAlignedText(activePage, 'QTY', {
         rightX: PDF_MARGIN_X + 328,
-        y: y - 14.5,
+        y: y - 15.5,
         size: 8.2,
         font: fontBold,
         color: BRAND_COLORS.white,
       });
       drawRightAlignedText(activePage, `UNIT (${data.currency})`, {
         rightX: PDF_MARGIN_X + 414,
-        y: y - 14.5,
+        y: y - 15.5,
         size: 8.2,
         font: fontBold,
         color: BRAND_COLORS.white,
       });
       drawRightAlignedText(activePage, `TOTAL (${data.currency})`, {
         rightX: PDF_RIGHT_X - 10,
-        y: y - 14.5,
+        y: y - 15.5,
         size: 8.2,
         font: fontBold,
         color: BRAND_COLORS.white,
       });
 
-      y -= 22;
+      y -= 24;
     };
 
     ensureSpace(64);
@@ -394,7 +410,7 @@ export class QuotationPdfService {
 
     // 3. Financial Summary Card (Right-Aligned Block)
     y -= 18;
-    const summaryWidth = 248;
+    const summaryWidth = 252;
     const summaryX = PDF_RIGHT_X - summaryWidth;
     const discountNum = Number(data.discount ?? 0);
     const taxNum = Number(data.taxAmount ?? 0);
@@ -405,7 +421,7 @@ export class QuotationPdfService {
       label: string,
       value: string,
       options?: {
-        highlightBg?: typeof BRAND_COLORS.softGreen;
+        highlightBg?: typeof BRAND_COLORS.softIndigo;
         color?: typeof BRAND_COLORS.textDark;
         bold?: boolean;
       },
@@ -458,8 +474,8 @@ export class QuotationPdfService {
       'TOTAL AGREED COST',
       formatPdfMoney(data.grandTotal, data.currency),
       {
-        highlightBg: BRAND_COLORS.softGreen,
-        color: BRAND_COLORS.forestGreen,
+        highlightBg: BRAND_COLORS.softIndigo,
+        color: BRAND_COLORS.midnightIndigo,
         bold: true,
       },
     );
@@ -469,15 +485,16 @@ export class QuotationPdfService {
       drawSummaryLine(
         'Total Paid To Date:',
         formatPdfMoney(data.totalPaid, data.currency),
-        { color: BRAND_COLORS.forestGreen, bold: true },
+        { color: BRAND_COLORS.settledGreen, bold: true },
       );
       drawSummaryLine(
         dueNum <= 0 ? 'REMAINING DUE (SETTLED)' : 'REMAINING BALANCE DUE',
         formatPdfMoney(dueNum, data.currency),
         {
           highlightBg:
-            dueNum <= 0 ? BRAND_COLORS.softGreen : BRAND_COLORS.softGold,
-          color: dueNum <= 0 ? BRAND_COLORS.forestGreen : BRAND_COLORS.goldDark,
+            dueNum <= 0 ? BRAND_COLORS.softIndigo : BRAND_COLORS.softCoral,
+          color:
+            dueNum <= 0 ? BRAND_COLORS.settledGreen : BRAND_COLORS.coralDark,
           bold: true,
         },
       );
@@ -493,14 +510,14 @@ export class QuotationPdfService {
         y,
         size: 9,
         font: fontBold,
-        color: BRAND_COLORS.forestGreen,
+        color: BRAND_COLORS.midnightIndigo,
       });
       activePage.drawRectangle({
         x: PDF_MARGIN_X,
         y: y - 4,
         width: 80,
         height: 2,
-        color: BRAND_COLORS.gold,
+        color: BRAND_COLORS.sunsetCoral,
       });
       y -= 16;
 
@@ -545,7 +562,7 @@ export class QuotationPdfService {
             y: bottom + 6.5,
             size: 8.4,
             font: fontBold,
-            color: BRAND_COLORS.forestGreen,
+            color: BRAND_COLORS.midnightIndigo,
           },
         );
         y = bottom;
@@ -560,14 +577,14 @@ export class QuotationPdfService {
       y,
       size: 9,
       font: fontBold,
-      color: BRAND_COLORS.forestGreen,
+      color: BRAND_COLORS.midnightIndigo,
     });
     activePage.drawRectangle({
       x: PDF_MARGIN_X,
       y: y - 4,
       width: 56,
       height: 2,
-      color: BRAND_COLORS.gold,
+      color: BRAND_COLORS.sunsetCoral,
     });
     y -= 14;
 
